@@ -69,6 +69,7 @@ const api = {
     delete:      (id)           => request('DELETE', `/templates/${id}`),
     saveFields:  (id, fields)   => request('POST',   `/templates/${id}/fields`, { fields }),
     saveCoords:  (id, data)     => request('POST',   `/templates/${id}/image-coords`, data),
+    previewPage: (id, page = 1) => `${API_BASE}/templates/${id}/preview-page?page=${page}`,
   },
 
   // Documents
