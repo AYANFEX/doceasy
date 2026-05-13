@@ -1,0 +1,55 @@
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const path = require('path');
+
+const app = express();
+
+// ─── Security ───────────────────────────────────────────────
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(cors({
+  origin: process.env.FRONTEND_URL || '*',
+  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+}));
+
+// ─── Rate limiting ───────────────────────────────────────────
+const limiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 200 });
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20 });
+app.use('/api/', limiter);
+app.use('/api/auth/', authLimiter);
+
+// ─── Body parsing ─────────────────────────────────────────────
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// ─── Static frontend ─────────────────────────────────────────
+app.use(express.static(path.join(__dirname, '../public')));
+
+// ─── API Routes ──────────────────────────────────────────────
+app.use('/api/auth',      require('./routes/auth'));
+app.use('/api/admin',     require('./routes/admin'));
+app.use('/api/templates', require('./routes/templates'));
+app.use('/api/documents', require('./routes/documents'));
+app.use('/api/share',     require('./routes/share'));
+
+// ─── Health check ────────────────────────────────────────────
+app.get('/api/health', (req, res) => res.json({ status: 'ok', app: 'DOCEASY' }));
+
+// ─── SPA fallback ────────────────────────────────────────────
+app.get('*', (req, res) => {
+  res.sendFile(path.join(__dirname, '../public/index.html'));
+});
+
+// ─── Error handler ───────────────────────────────────────────
+app.use((err, req, res, next) => {
+  console.error(err.stack);
+  res.status(err.status || 500).json({ error: err.message || 'Internal server error' });
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`🚀 DOCEASY running on port ${PORT}`);
+});
