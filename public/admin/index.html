@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin — DOCEASY</title>
+  <link rel="stylesheet" href="/assets/css/main.css">
+  <style>
+    .admin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    .activity-card { background: var(--white); border-radius: var(--radius-xl); border: 1px solid var(--gray-100); overflow: hidden; }
+    .activity-header { padding: 20px 24px; border-bottom: 1px solid var(--gray-100); display: flex; align-items: center; justify-content: space-between; }
+    .activity-title { font-family: var(--font-display); font-size: 15px; font-weight: 800; color: var(--gray-800); }
+    .activity-body { padding: 8px 0; }
+    .activity-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 24px; transition: background var(--transition); }
+    .activity-row:hover { background: var(--gray-50); }
+    .act-avatar { width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, var(--blue-400), var(--blue-600)); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: white; flex-shrink: 0; font-family: var(--font-display); }
+    .act-body { flex: 1; min-width: 0; }
+    .act-text { font-size: 13px; color: var(--gray-700); line-height: 1.4; }
+    .act-text strong { color: var(--gray-900); }
+    .act-time { font-size: 11px; color: var(--gray-400); margin-top: 2px; }
+    .act-tag { display: inline-block; background: var(--blue-50); color: var(--blue-600); font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 100px; margin-left: 4px; }
+
+    .quick-links { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .quick-link {
+      background: var(--white); border: 1.5px solid var(--gray-100);
+      border-radius: var(--radius-lg); padding: 20px;
+      display: flex; align-items: center; gap: 12px;
+      cursor: pointer; transition: all var(--transition);
+      text-decoration: none;
+    }
+    .quick-link:hover { border-color: var(--blue-200); box-shadow: var(--shadow-sm); transform: translateY(-1px); }
+    .quick-link-icon { width: 40px; height: 40px; border-radius: var(--radius-sm); background: var(--blue-50); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .quick-link-icon svg { width: 20px; height: 20px; color: var(--blue-500); }
+    .quick-link-name { font-family: var(--font-display); font-size: 14px; font-weight: 700; color: var(--gray-800); }
+    .quick-link-desc { font-size: 12px; color: var(--gray-400); margin-top: 2px; }
+    @media (max-width: 900px) { .admin-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <div id="sidebar-container"></div>
+    <main class="main-content">
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1 class="page-title">Admin Dashboard</h1>
+          <p class="page-subtitle">Overview of DOCEASY for Abikaz</p>
+        </div>
+      </div>
+
+      <div class="stats-row" id="stats-row">
+        <div class="skeleton" style="height:100px;border-radius:var(--radius-lg)"></div>
+        <div class="skeleton" style="height:100px;border-radius:var(--radius-lg)"></div>
+        <div class="skeleton" style="height:100px;border-radius:var(--radius-lg)"></div>
+        <div class="skeleton" style="height:100px;border-radius:var(--radius-lg)"></div>
+      </div>
+
+      <div style="margin-bottom:24px">
+        <div class="section-header" style="margin-bottom:12px">
+          <div style="font-family:var(--font-display);font-size:16px;font-weight:800;color:var(--gray-800)">Quick Links</div>
+        </div>
+        <div class="quick-links">
+          <a class="quick-link" href="/admin/templates.html">
+            <div class="quick-link-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/></svg></div>
+            <div><div class="quick-link-name">Templates</div><div class="quick-link-desc">Create & manage templates</div></div>
+          </a>
+          <a class="quick-link" href="/admin/users.html">
+            <div class="quick-link-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg></div>
+            <div><div class="quick-link-name">Users</div><div class="quick-link-desc">Manage user accounts</div></div>
+          </a>
+          <a class="quick-link" href="/admin/template-create.html">
+            <div class="quick-link-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg></div>
+            <div><div class="quick-link-name">New Template</div><div class="quick-link-desc">Upload a .docx template</div></div>
+          </a>
+          <a class="quick-link" href="/desk.html">
+            <div class="quick-link-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg></div>
+            <div><div class="quick-link-name">All Documents</div><div class="quick-link-desc">View all user documents</div></div>
+          </a>
+        </div>
+      </div>
+
+      <div class="admin-grid">
+        <div class="activity-card">
+          <div class="activity-header">
+            <div class="activity-title">Recent Activity</div>
+          </div>
+          <div class="activity-body" id="activity-list">
+            <div class="skeleton" style="height:200px;margin:12px 24px;border-radius:var(--radius-md)"></div>
+          </div>
+        </div>
+
+        <div class="activity-card">
+          <div class="activity-header">
+            <div class="activity-title">Recent Documents</div>
+            <a href="/desk.html" style="font-size:13px;color:var(--blue-500);font-weight:600">View all</a>
+          </div>
+          <div class="activity-body" id="recent-docs-list">
+            <div class="skeleton" style="height:200px;margin:12px 24px;border-radius:var(--radius-md)"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+  <div id="toast-container"></div>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/auth.js"></script>
+  <script src="/assets/js/sidebar.js"></script>
+  <script>
+    async function init() {
+      const user = requireAdmin();
+      if (!user) return;
+      renderSidebar();
+      renderUserInSidebar(user);
+      await Promise.all([loadStats(), loadActivity(), loadRecentDocs()]);
+    }
+
+    async function loadStats() {
+      try {
+        const { stats } = await api.admin.stats();
+        document.getElementById('stats-row').innerHTML = `
+          <div class="stat-card"><div class="stat-value">${stats.total_documents}</div><div class="stat-label">Total Documents</div><div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg></div></div>
+          <div class="stat-card"><div class="stat-value">${stats.total_templates}</div><div class="stat-label">Active Templates</div><div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5z"/></svg></div></div>
+          <div class="stat-card"><div class="stat-value">${stats.total_users}</div><div class="stat-label">Users</div><div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1z"/></svg></div></div>
+          <div class="stat-card"><div class="stat-value">${stats.documents_this_week}</div><div class="stat-label">This Week</div><div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg></div></div>
+        `;
+      } catch {}
+    }
+
+    function actionLabel(action) {
+      const map = { template_created:'created template', template_updated:'updated template', template_deleted:'deleted template', document_created:'created document', document_updated:'updated document', document_downloaded:'downloaded document', document_finalized:'finalised document', document_deleted:'deleted document', document_shared:'shared document', user_created:'created user', user_login:'logged in' };
+      return map[action] || action;
+    }
+
+    async function loadActivity() {
+      try {
+        const { activity } = await api.admin.activity(15);
+        const list = document.getElementById('activity-list');
+        if (!activity.length) { list.innerHTML = '<div style="padding:24px;text-align:center;color:var(--gray-400);font-size:14px">No activity yet</div>'; return; }
+        list.innerHTML = activity.map(a => {
+          const initials = (a.user_name || 'S').split(' ').map(w=>w[0]).join('').toUpperCase().slice(0,2);
+          return `<div class="activity-row">
+            <div class="act-avatar">${initials}</div>
+            <div class="act-body">
+              <div class="act-text"><strong>${esc(a.user_name || 'System')}</strong> ${actionLabel(a.action)}<span class="act-tag">${a.entity_type}</span></div>
+              <div class="act-time">${formatDateTime(a.created_at)}</div>
+            </div>
+          </div>`;
+        }).join('');
+      } catch {}
+    }
+
+    async function loadRecentDocs() {
+      try {
+        const { documents } = await api.documents.list({ limit: 8 });
+        const list = document.getElementById('recent-docs-list');
+        if (!documents.length) { list.innerHTML = '<div style="padding:24px;text-align:center;color:var(--gray-400);font-size:14px">No documents yet</div>'; return; }
+        list.innerHTML = documents.map(d => `
+          <div class="activity-row" style="cursor:pointer" onclick="window.location.href='/doc.html?id=${d.id}'">
+            <div class="act-avatar" style="border-radius:8px;background:var(--blue-100);color:var(--blue-700)">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            </div>
+            <div class="act-body">
+              <div class="act-text"><strong>${esc(d.name)}</strong></div>
+              <div class="act-time">${d.doc_number} · ${esc(d.user_name)} · ${formatDate(d.created_at)}</div>
+            </div>
+            ${statusBadge(d.status)}
+          </div>`).join('');
+      } catch {}
+    }
+
+    function esc(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+    init();
+  </script>
+</body>
+</html>

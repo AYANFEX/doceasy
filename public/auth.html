@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In — DOCEASY</title>
+  <link rel="stylesheet" href="/assets/css/main.css">
+  <style>
+    body { background: var(--blue-950); min-height: 100vh; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+
+    .auth-bg {
+      position: fixed; inset: 0; pointer-events: none;
+    }
+    .auth-bg .orb {
+      position: absolute; border-radius: 50%; filter: blur(90px); opacity: .15;
+    }
+    .orb-1 { width: 500px; height: 500px; background: var(--blue-500); top: -150px; right: -100px; }
+    .orb-2 { width: 350px; height: 350px; background: var(--blue-300); bottom: -100px; left: -80px; }
+    .auth-grid {
+      position: fixed; inset: 0;
+      background-image: linear-gradient(rgba(59,126,245,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(59,126,245,.05) 1px, transparent 1px);
+      background-size: 50px 50px;
+      mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, black 20%, transparent 100%);
+    }
+
+    .auth-panel {
+      position: relative; z-index: 10;
+      width: 100%; max-width: 420px; padding: 16px;
+    }
+
+    .auth-logo {
+      display: flex; flex-direction: column; align-items: center; margin-bottom: 36px;
+    }
+    .auth-logo .logo-icon {
+      width: 56px; height: 56px; border-radius: 16px;
+      background: var(--blue-500); display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 8px 32px rgba(26,95,212,.55); margin-bottom: 14px;
+    }
+    .auth-logo .logo-icon svg { width: 28px; height: 28px; color: white; }
+    .auth-logo .logo-name { font-family: var(--font-display); font-weight: 800; font-size: 22px; color: white; letter-spacing: .06em; }
+    .auth-logo .logo-sub { font-size: 12px; color: rgba(255,255,255,.3); margin-top: 2px; }
+
+    .auth-card {
+      background: rgba(255,255,255,.04);
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: var(--radius-xl); padding: 36px;
+      backdrop-filter: blur(20px);
+    }
+
+    .auth-title { font-family: var(--font-display); font-size: 22px; font-weight: 800; color: white; margin-bottom: 6px; }
+    .auth-subtitle { font-size: 14px; color: rgba(255,255,255,.4); margin-bottom: 28px; }
+
+    .auth-card .input-label { color: rgba(255,255,255,.6); }
+    .auth-card .input {
+      background: rgba(255,255,255,.06);
+      border-color: rgba(255,255,255,.12);
+      color: white;
+    }
+    .auth-card .input:focus {
+      border-color: var(--blue-400);
+      background: rgba(255,255,255,.08);
+      box-shadow: 0 0 0 3px rgba(59,126,245,.2);
+    }
+    .auth-card .input::placeholder { color: rgba(255,255,255,.25); }
+
+    .auth-submit {
+      width: 100%; padding: 14px; margin-top: 8px;
+      background: var(--blue-500); color: white; border: none;
+      border-radius: var(--radius-md); font-size: 15px; font-weight: 700;
+      font-family: var(--font-display); cursor: pointer;
+      box-shadow: 0 4px 20px rgba(26,95,212,.45);
+      transition: all var(--transition);
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+    }
+    .auth-submit:hover { background: var(--blue-400); transform: translateY(-1px); box-shadow: 0 8px 28px rgba(26,95,212,.55); }
+    .auth-submit:disabled { opacity: .6; pointer-events: none; }
+
+    .auth-back { text-align: center; margin-top: 20px; }
+    .auth-back a { font-size: 13px; color: rgba(255,255,255,.35); transition: color var(--transition); }
+    .auth-back a:hover { color: rgba(255,255,255,.7); }
+
+    .error-msg {
+      background: rgba(239,68,68,.15); border: 1px solid rgba(239,68,68,.3);
+      color: #fca5a5; font-size: 13px; padding: 10px 14px;
+      border-radius: var(--radius-md); margin-bottom: 16px; display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="auth-bg">
+    <div class="auth-grid"></div>
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+  </div>
+
+  <div class="auth-panel">
+    <div class="auth-logo">
+      <div class="logo-icon">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+        </svg>
+      </div>
+      <div class="logo-name">DOCEASY</div>
+      <div class="logo-sub">for Abikaz</div>
+    </div>
+
+    <div class="auth-card">
+      <h1 class="auth-title">Welcome back</h1>
+      <p class="auth-subtitle">Sign in to your workspace</p>
+
+      <div class="error-msg" id="error-msg"></div>
+
+      <div class="flex-col gap-4">
+        <div class="input-group">
+          <label class="input-label" for="email">Email address</label>
+          <input class="input" type="email" id="email" placeholder="you@abikaz.com" autocomplete="email">
+        </div>
+        <div class="input-group">
+          <label class="input-label" for="password">Password</label>
+          <input class="input" type="password" id="password" placeholder="••••••••" autocomplete="current-password">
+        </div>
+        <button class="auth-submit" id="login-btn" onclick="doLogin()">
+          <span id="btn-text">Sign In</span>
+          <div class="spinner" id="btn-spinner" style="display:none"></div>
+        </button>
+      </div>
+    </div>
+
+    <div class="auth-back">
+      <a href="/">← Back to home</a>
+    </div>
+  </div>
+
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/auth.js"></script>
+  <script>
+    redirectIfLoggedIn();
+
+    document.getElementById('password').addEventListener('keydown', e => {
+      if (e.key === 'Enter') doLogin();
+    });
+
+    async function doLogin() {
+      const email    = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      const btn      = document.getElementById('login-btn');
+      const errEl    = document.getElementById('error-msg');
+      const spinner  = document.getElementById('btn-spinner');
+      const btnText  = document.getElementById('btn-text');
+
+      if (!email || !password) {
+        showError('Please enter your email and password');
+        return;
+      }
+
+      btn.disabled = true;
+      spinner.style.display = 'block';
+      btnText.textContent = 'Signing in...';
+      errEl.style.display = 'none';
+
+      try {
+        const res = await api.auth.login(email, password);
+        window.auth.setToken(res.token);
+        window.auth.setUser(res.user);
+        window.location.href = '/home.html';
+      } catch (err) {
+        showError(err.message || 'Invalid credentials');
+        btn.disabled = false;
+        spinner.style.display = 'none';
+        btnText.textContent = 'Sign In';
+      }
+    }
+
+    function showError(msg) {
+      const el = document.getElementById('error-msg');
+      el.textContent = msg;
+      el.style.display = 'block';
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Home — DOCEASY</title>
+  <link rel="stylesheet" href="/assets/css/main.css">
+  <style>
+    .greeting-banner {
+      background: linear-gradient(135deg, var(--blue-800) 0%, var(--blue-600) 100%);
+      border-radius: var(--radius-xl); padding: 36px 40px;
+      margin-bottom: 32px; position: relative; overflow: hidden;
+    }
+    .greeting-banner::before {
+      content: ''; position: absolute; top: -60px; right: -40px;
+      width: 280px; height: 280px; background: rgba(255,255,255,.06);
+      border-radius: 50%;
+    }
+    .greeting-banner::after {
+      content: ''; position: absolute; bottom: -80px; right: 80px;
+      width: 200px; height: 200px; background: rgba(255,255,255,.04);
+      border-radius: 50%;
+    }
+    .greeting-time { font-size: 13px; color: rgba(255,255,255,.5); margin-bottom: 6px; font-weight: 500; }
+    .greeting-text { font-family: var(--font-display); font-size: 26px; font-weight: 800; color: white; margin-bottom: 4px; }
+    .greeting-sub { font-size: 14px; color: rgba(255,255,255,.55); }
+    .greeting-actions { display: flex; gap: 10px; margin-top: 24px; position: relative; z-index: 1; }
+    .btn-white { background: white; color: var(--blue-700); font-weight: 700; padding: 10px 20px; border-radius: var(--radius-md); font-size: 14px; display: inline-flex; align-items: center; gap: 8px; transition: all var(--transition); cursor: pointer; border: none; font-family: var(--font-body); }
+    .btn-white:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+    .btn-white-outline { background: rgba(255,255,255,.12); color: white; border: 1.5px solid rgba(255,255,255,.25); font-weight: 600; padding: 10px 20px; border-radius: var(--radius-md); font-size: 14px; display: inline-flex; align-items: center; gap: 8px; transition: all var(--transition); cursor: pointer; font-family: var(--font-body); }
+    .btn-white-outline:hover { background: rgba(255,255,255,.2); }
+
+    /* Template grid */
+    .section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .section-title { font-family: var(--font-display); font-size: 17px; font-weight: 800; color: var(--gray-900); }
+    .section-link { font-size: 13px; color: var(--blue-500); font-weight: 600; display: flex; align-items: center; gap: 4px; }
+    .section-link:hover { color: var(--blue-600); }
+
+    .templates-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 14px; margin-bottom: 36px;
+    }
+    .template-card {
+      background: var(--white); border-radius: var(--radius-lg);
+      padding: 22px; border: 1.5px solid var(--gray-100);
+      transition: all var(--transition); cursor: pointer; position: relative;
+    }
+    .template-card:hover { border-color: var(--blue-200); box-shadow: var(--shadow-md); transform: translateY(-2px); }
+    .template-cat-bar {
+      height: 3px; border-radius: 100px; margin-bottom: 16px; width: 40px;
+    }
+    .template-name { font-family: var(--font-display); font-weight: 700; font-size: 15px; color: var(--gray-900); margin-bottom: 6px; }
+    .template-desc { font-size: 13px; color: var(--gray-400); line-height: 1.5; margin-bottom: 14px; }
+    .template-meta { display: flex; align-items: center; justify-content: space-between; }
+    .template-fields { font-size: 12px; color: var(--gray-400); font-weight: 500; }
+    .template-use-btn {
+      background: var(--blue-500); color: white; padding: 6px 14px;
+      border-radius: var(--radius-sm); font-size: 12px; font-weight: 700;
+      border: none; cursor: pointer; transition: all var(--transition); font-family: var(--font-body);
+    }
+    .template-use-btn:hover { background: var(--blue-600); }
+
+    /* Recent docs */
+    .recent-list { display: flex; flex-direction: column; gap: 8px; }
+    .doc-row {
+      background: var(--white); border-radius: var(--radius-md);
+      padding: 16px 20px; border: 1px solid var(--gray-100);
+      display: flex; align-items: center; gap: 16px;
+      transition: all var(--transition); cursor: pointer;
+    }
+    .doc-row:hover { border-color: var(--blue-100); background: var(--blue-50); }
+    .doc-row-icon {
+      width: 38px; height: 38px; border-radius: var(--radius-sm);
+      background: var(--blue-50); display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .doc-row-icon svg { width: 18px; height: 18px; color: var(--blue-500); }
+    .doc-row-main { flex: 1; min-width: 0; }
+    .doc-row-name { font-weight: 600; font-size: 14px; color: var(--gray-800); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .doc-row-sub { font-size: 12px; color: var(--gray-400); margin-top: 2px; }
+    .doc-row-right { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+    .doc-row-number { font-family: 'SF Mono', monospace; font-size: 12px; color: var(--blue-500); font-weight: 600; }
+
+    /* Category filter */
+    .cat-filters { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .cat-chip {
+      padding: 6px 14px; border-radius: 100px; font-size: 13px; font-weight: 600;
+      border: 1.5px solid var(--gray-200); background: var(--white); color: var(--gray-600);
+      cursor: pointer; transition: all var(--transition);
+    }
+    .cat-chip:hover { border-color: var(--blue-300); color: var(--blue-600); }
+    .cat-chip.active { background: var(--blue-500); border-color: var(--blue-500); color: white; }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <div id="sidebar-container"></div>
+
+    <main class="main-content">
+      <!-- Greeting banner -->
+      <div class="greeting-banner">
+        <div class="greeting-time" id="greeting-time"></div>
+        <div class="greeting-text" id="greeting-text">Welcome back</div>
+        <div class="greeting-sub">What would you like to create today?</div>
+        <div class="greeting-actions">
+          <button class="btn-white" onclick="window.location.href='/desk.html'">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+            My Documents
+          </button>
+          <button class="btn-white-outline" id="admin-btn" style="display:none" onclick="window.location.href='/admin/'">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            Admin Panel
+          </button>
+        </div>
+      </div>
+
+      <!-- Stats row (admin only) -->
+      <div class="stats-row admin-only" id="stats-row" style="display:none"></div>
+
+      <!-- Templates -->
+      <div class="section-header">
+        <div class="section-title">Templates</div>
+        <a href="/admin/templates.html" class="section-link admin-only" style="display:none">
+          Manage templates
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
+        </a>
+      </div>
+
+      <div class="cat-filters" id="cat-filters">
+        <div class="cat-chip active" data-cat="">All</div>
+      </div>
+
+      <div class="templates-grid" id="templates-grid">
+        <div class="skeleton" style="height:140px;border-radius:var(--radius-lg)"></div>
+        <div class="skeleton" style="height:140px;border-radius:var(--radius-lg)"></div>
+        <div class="skeleton" style="height:140px;border-radius:var(--radius-lg)"></div>
+      </div>
+
+      <!-- Recent documents -->
+      <div class="section-header">
+        <div class="section-title">Recent Documents</div>
+        <a href="/desk.html" class="section-link">
+          View all
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
+        </a>
+      </div>
+      <div class="recent-list" id="recent-list">
+        <div class="skeleton" style="height:70px;border-radius:var(--radius-md)"></div>
+        <div class="skeleton" style="height:70px;border-radius:var(--radius-md)"></div>
+        <div class="skeleton" style="height:70px;border-radius:var(--radius-md)"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- New Document Modal -->
+  <div class="modal-overlay" id="new-doc-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">New Document</h3>
+        <div class="modal-close" onclick="closeModal()">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="input-group">
+          <label class="input-label">Document Name <span class="required">*</span></label>
+          <input class="input" type="text" id="new-doc-name" placeholder="e.g. John Smith — Employment Contract">
+        </div>
+        <p style="font-size:13px;color:var(--gray-400)">Template: <strong id="selected-template-name" style="color:var(--gray-700)"></strong></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost btn-sm" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary btn-sm" onclick="createDocument()">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+          Create
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container"></div>
+
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/auth.js"></script>
+  <script src="/assets/js/sidebar.js"></script>
+  <script>
+    let currentUser = null;
+    let selectedTemplateId = null;
+    let allTemplates = [];
+
+    async function init() {
+      currentUser = requireAuth();
+      if (!currentUser) return;
+
+      renderSidebar();
+      renderUserInSidebar(currentUser);
+      setGreeting();
+
+      if (currentUser.role === 'admin') {
+        document.getElementById('admin-btn').style.display = 'flex';
+        document.getElementById('stats-row').style.display = 'grid';
+        document.querySelectorAll('.admin-only').forEach(el => el.style.display = '');
+        loadStats();
+      }
+
+      await Promise.all([loadTemplates(), loadRecentDocs()]);
+    }
+
+    function setGreeting() {
+      const h = new Date().getHours();
+      const period = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+      const name = currentUser.name.split(' ')[0];
+      document.getElementById('greeting-time').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+      document.getElementById('greeting-text').textContent = `${period}, ${name}`;
+    }
+
+    async function loadStats() {
+      try {
+        const { stats } = await api.admin.stats();
+        document.getElementById('stats-row').innerHTML = `
+          <div class="stat-card">
+            <div class="stat-value">${stats.total_documents}</div>
+            <div class="stat-label">Total Documents</div>
+            <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value">${stats.total_templates}</div>
+            <div class="stat-label">Active Templates</div>
+            <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5z"/></svg></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value">${stats.total_users}</div>
+            <div class="stat-label">Users</div>
+            <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1z"/></svg></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value">${stats.documents_this_week}</div>
+            <div class="stat-label">Docs This Week</div>
+            <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg></div>
+          </div>
+        `;
+      } catch {}
+    }
+
+    async function loadTemplates(categoryId = '') {
+      try {
+        const params = categoryId ? { category: categoryId } : {};
+        const { templates } = await api.templates.list(params);
+        allTemplates = templates;
+        renderTemplates(templates);
+        renderCategories(templates);
+      } catch (err) {
+        document.getElementById('templates-grid').innerHTML = `<p class="text-muted text-sm">Failed to load templates</p>`;
+      }
+    }
+
+    function renderTemplates(templates) {
+      const grid = document.getElementById('templates-grid');
+      if (!templates.length) {
+        grid.innerHTML = `
+          <div class="empty-state" style="grid-column:1/-1">
+            <div class="empty-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5z"/></svg></div>
+            <div class="empty-title">No templates yet</div>
+            <div class="empty-text">Admins can create templates in the admin panel</div>
+          </div>`;
+        return;
+      }
+      grid.innerHTML = templates.map(t => `
+        <div class="template-card" onclick="openNewDoc('${t.id}', '${escHtml(t.name)}')">
+          <div class="template-cat-bar" style="background:${t.category_color || 'var(--blue-400)'}"></div>
+          <div class="template-name">${escHtml(t.name)}</div>
+          <div class="template-desc">${escHtml(t.description || 'No description')}</div>
+          <div class="template-meta">
+            <span class="template-fields">${t.field_count || 0} fields</span>
+            <button class="template-use-btn">Use Template</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderCategories(templates) {
+      const seen = {};
+      templates.forEach(t => { if (t.category_id) seen[t.category_id] = { name: t.category_name, color: t.category_color }; });
+      const filters = document.getElementById('cat-filters');
+      const extra = Object.entries(seen).map(([id, c]) =>
+        `<div class="cat-chip" data-cat="${id}" style="border-color:${c.color}20" onclick="filterCat('${id}', this)">${escHtml(c.name)}</div>`
+      ).join('');
+      filters.innerHTML = `<div class="cat-chip active" data-cat="" onclick="filterCat('', this)">All</div>` + extra;
+    }
+
+    function filterCat(catId, el) {
+      document.querySelectorAll('.cat-chip').forEach(c => c.classList.remove('active'));
+      el.classList.add('active');
+      loadTemplates(catId);
+    }
+
+    async function loadRecentDocs() {
+      try {
+        const { documents } = await api.documents.list({ limit: 6 });
+        const list = document.getElementById('recent-list');
+        if (!documents.length) {
+          list.innerHTML = `
+            <div class="empty-state">
+              <div class="empty-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg></div>
+              <div class="empty-title">No documents yet</div>
+              <div class="empty-text">Create your first document from a template above</div>
+            </div>`;
+          return;
+        }
+        list.innerHTML = documents.map(d => `
+          <div class="doc-row" onclick="window.location.href='/doc.html?id=${d.id}'">
+            <div class="doc-row-icon">
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            </div>
+            <div class="doc-row-main">
+              <div class="doc-row-name">${escHtml(d.name)}</div>
+              <div class="doc-row-sub">${escHtml(d.template_name)} · ${formatDate(d.updated_at)}</div>
+            </div>
+            <div class="doc-row-right">
+              <span class="doc-row-number">${d.doc_number}</span>
+              ${statusBadge(d.status)}
+            </div>
+          </div>
+        `).join('');
+      } catch {}
+    }
+
+    function openNewDoc(templateId, templateName) {
+      selectedTemplateId = templateId;
+      document.getElementById('selected-template-name').textContent = templateName;
+      document.getElementById('new-doc-name').value = '';
+      document.getElementById('new-doc-modal').classList.add('open');
+      setTimeout(() => document.getElementById('new-doc-name').focus(), 100);
+    }
+
+    function closeModal() {
+      document.getElementById('new-doc-modal').classList.remove('open');
+    }
+
+    async function createDocument() {
+      const name = document.getElementById('new-doc-name').value.trim();
+      if (!name) { toast('Please enter a document name', 'error'); return; }
+
+      try {
+        const fd = new FormData();
+        fd.append('template_id', selectedTemplateId);
+        fd.append('name', name);
+        fd.append('data', JSON.stringify({}));
+
+        const res = await api.documents.create(fd);
+        closeModal();
+        toast('Document created!', 'success');
+        window.location.href = `/doc.html?id=${res.id}`;
+      } catch (err) {
+        toast(err.message || 'Failed to create document', 'error');
+      }
+    }
+
+    function escHtml(str) {
+      if (!str) return '';
+      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    document.getElementById('new-doc-modal').addEventListener('click', e => {
+      if (e.target.id === 'new-doc-modal') closeModal();
+    });
+
+    init();
+  </script>
+</body>
+</html>

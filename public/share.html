@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shared Document — DOCEASY</title>
+  <link rel="stylesheet" href="/assets/css/main.css">
+  <style>
+    body { background: var(--gray-50); display: flex; flex-direction: column; min-height: 100vh; }
+    .share-topbar {
+      background: var(--blue-950); padding: 16px 32px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .share-logo { display: flex; align-items: center; gap: 10px; }
+    .share-logo .logo-icon { width: 32px; height: 32px; border-radius: 9px; background: var(--blue-500); display: flex; align-items: center; justify-content: center; }
+    .share-logo .logo-icon svg { width: 18px; height: 18px; color: white; }
+    .share-logo .logo-name { font-family: var(--font-display); font-weight: 800; font-size: 16px; color: white; letter-spacing: .05em; }
+
+    .share-content { flex: 1; max-width: 680px; margin: 40px auto; padding: 0 16px; width: 100%; }
+    .share-card { background: var(--white); border-radius: var(--radius-xl); border: 1px solid var(--gray-100); overflow: hidden; }
+    .share-card-header { background: linear-gradient(135deg, var(--blue-800), var(--blue-600)); padding: 32px 36px; }
+    .share-doc-number { font-family: monospace; font-size: 12px; color: rgba(255,255,255,.5); margin-bottom: 8px; }
+    .share-doc-name { font-family: var(--font-display); font-size: 22px; font-weight: 800; color: white; margin-bottom: 6px; }
+    .share-doc-meta { font-size: 13px; color: rgba(255,255,255,.5); }
+    .share-card-body { padding: 32px 36px; }
+    .share-fields { display: flex; flex-direction: column; gap: 16px; }
+    .share-field { display: flex; flex-direction: column; gap: 4px; }
+    .share-field-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--gray-400); }
+    .share-field-value { font-size: 15px; color: var(--gray-800); font-weight: 500; }
+    .share-field-empty { color: var(--gray-300); font-style: italic; }
+    .share-divider { height: 1px; background: var(--gray-100); margin: 8px 0; }
+    .share-footer { padding: 20px 36px 28px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border-top: 1px solid var(--gray-100); }
+    .share-branding { font-size: 12px; color: var(--gray-400); }
+    .share-branding strong { color: var(--blue-500); }
+    .error-state { text-align: center; padding: 80px 24px; }
+    .error-state h2 { font-family: var(--font-display); font-size: 22px; color: var(--gray-700); margin-bottom: 8px; }
+    .error-state p { color: var(--gray-400); }
+  </style>
+</head>
+<body>
+  <div class="share-topbar">
+    <div class="share-logo">
+      <div class="logo-icon">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+      </div>
+      <div class="logo-name">DOCEASY</div>
+    </div>
+    <button class="btn btn-primary btn-sm" id="dl-btn" onclick="downloadShared()" style="display:none">
+      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+      Download
+    </button>
+  </div>
+
+  <div class="share-content">
+    <div id="share-view">
+      <div class="skeleton" style="height:300px;border-radius:var(--radius-xl)"></div>
+    </div>
+  </div>
+
+  <script src="/assets/js/api.js"></script>
+  <script>
+    const token = new URLSearchParams(location.search).get('token');
+    let currentToken = token;
+
+    async function init() {
+      if (!token) { showError('No share token provided'); return; }
+      try {
+        const res = await api.share.get(token);
+        renderShare(res);
+        document.getElementById('dl-btn').style.display = 'flex';
+      } catch (err) {
+        showError(err.message || 'This link is invalid or has expired');
+      }
+    }
+
+    function renderShare(res) {
+      const doc = res.document;
+      const data = res.data || {};
+      const fieldEntries = Object.entries(data).filter(([,v]) => v && typeof v === 'string');
+
+      document.getElementById('share-view').innerHTML = `
+        <div class="share-card">
+          <div class="share-card-header">
+            <div class="share-doc-number">${esc(doc.doc_number)}</div>
+            <div class="share-doc-name">${esc(doc.name)}</div>
+            <div class="share-doc-meta">${esc(doc.template_name)} · Created by ${esc(doc.user_name)}</div>
+          </div>
+          <div class="share-card-body">
+            <div class="share-fields">
+              ${fieldEntries.length ? fieldEntries.map(([k,v]) => `
+                <div class="share-field">
+                  <div class="share-field-label">${esc(toLabel(k))}</div>
+                  <div class="share-field-value">${esc(v)}</div>
+                </div>
+              `).join('<div class="share-divider"></div>') : '<p style="color:var(--gray-400);font-size:14px">No field data available</p>'}
+            </div>
+          </div>
+          <div class="share-footer">
+            <div class="share-branding">Powered by <strong>DOCEASY</strong> for Abikaz</div>
+            ${res.expires_at ? `<div style="font-size:12px;color:var(--gray-400)">Link expires ${new Date(res.expires_at).toLocaleDateString()}</div>` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function showError(msg) {
+      document.getElementById('share-view').innerHTML = `
+        <div class="error-state">
+          <h2>Link unavailable</h2>
+          <p>${esc(msg)}</p>
+        </div>`;
+    }
+
+    async function downloadShared() {
+      try { await api.share.download(token); }
+      catch { alert('Download failed'); }
+    }
+
+    function toLabel(name) {
+      return name.replace(/[_-]/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+    }
+    function esc(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+    init();
+  </script>
+</body>
+</html>

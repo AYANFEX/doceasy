@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Templates — DOCEASY Admin</title>
+  <link rel="stylesheet" href="/assets/css/main.css">
+</head>
+<body>
+  <div class="app-layout">
+    <div id="sidebar-container"></div>
+    <main class="main-content">
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1 class="page-title">Templates</h1>
+          <p class="page-subtitle">Create and manage document templates</p>
+        </div>
+        <div class="page-header-actions">
+          <button class="btn btn-secondary btn-sm" onclick="openCatModal()">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a2 2 0 012-2z"/></svg>
+            Categories
+          </button>
+          <a href="/admin/template-create.html" class="btn btn-primary btn-sm">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+            New Template
+          </a>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <div class="table-header">
+          <div class="table-title">All Templates</div>
+          <div class="table-actions">
+            <div class="search-wrap">
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+              <input class="input search-input" type="text" id="search" placeholder="Search..." oninput="filterTemplates()">
+            </div>
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Category</th>
+              <th>Fields</th>
+              <th>Version</th>
+              <th>Created</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="templates-tbody">
+            <tr><td colspan="6" style="text-align:center;padding:40px;color:var(--gray-400)">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+  <!-- Category Modal -->
+  <div class="modal-overlay" id="cat-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">Manage Categories</h3>
+        <div class="modal-close" onclick="closeCatModal()">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div id="cat-list" style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px"></div>
+        <div style="border-top:1px solid var(--gray-100);padding-top:16px;display:flex;flex-direction:column;gap:10px">
+          <div class="input-group">
+            <label class="input-label">New Category Name</label>
+            <input class="input" type="text" id="new-cat-name" placeholder="e.g. HR Documents">
+          </div>
+          <div class="input-group">
+            <label class="input-label">Color</label>
+            <input class="input" type="color" id="new-cat-color" value="#2563EB" style="height:44px;padding:4px 8px;cursor:pointer">
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="addCategory()">Add Category</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost btn-sm" onclick="closeCatModal()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container"></div>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/auth.js"></script>
+  <script src="/assets/js/sidebar.js"></script>
+  <script>
+    let allTemplates = [];
+
+    async function init() {
+      const user = requireAdmin();
+      if (!user) return;
+      renderSidebar();
+      renderUserInSidebar(user);
+      await loadTemplates();
+    }
+
+    async function loadTemplates() {
+      try {
+        const { templates } = await api.templates.list();
+        allTemplates = templates;
+        renderTemplates(templates);
+      } catch { toast('Failed to load templates', 'error'); }
+    }
+
+    function renderTemplates(templates) {
+      const tbody = document.getElementById('templates-tbody');
+      if (!templates.length) {
+        tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><div class="empty-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5z"/></svg></div><div class="empty-title">No templates yet</div><div class="empty-text">Upload your first .docx template</div><a href="/admin/template-create.html" class="btn btn-primary btn-sm">Create Template</a></div></td></tr>`;
+        return;
+      }
+      tbody.innerHTML = templates.map(t => `
+        <tr>
+          <td>
+            <div class="td-primary">${esc(t.name)}</div>
+            <div style="font-size:12px;color:var(--gray-400)">${esc(t.description || '')}</div>
+          </td>
+          <td>${t.category_name ? `<span class="badge" style="background:${t.category_color}20;color:${t.category_color}">${esc(t.category_name)}</span>` : '<span class="text-muted text-xs">—</span>'}</td>
+          <td><span class="badge badge-gray">${t.field_count || 0} fields</span></td>
+          <td><span style="font-size:13px;color:var(--gray-500)">v${t.version}</span></td>
+          <td>${formatDate(t.created_at)}</td>
+          <td>
+            <div style="display:flex;gap:6px;justify-content:flex-end">
+              <a href="/admin/template-create.html?id=${t.id}" class="btn btn-ghost btn-sm btn-icon" title="Edit">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+              </a>
+              <button class="btn btn-danger btn-sm btn-icon" onclick="deleteTemplate('${t.id}')" title="Delete">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              </button>
+            </div>
+          </td>
+        </tr>`).join('');
+    }
+
+    function filterTemplates() {
+      const q = document.getElementById('search').value.toLowerCase();
+      renderTemplates(allTemplates.filter(t => t.name.toLowerCase().includes(q)));
+    }
+
+    async function deleteTemplate(id) {
+      confirmDialog('Delete this template? Users will lose access to it.', async () => {
+        try {
+          await api.templates.delete(id);
+          toast('Template deleted', 'success');
+          await loadTemplates();
+        } catch { toast('Failed to delete', 'error'); }
+      });
+    }
+
+    async function openCatModal() {
+      document.getElementById('cat-modal').classList.add('open');
+      await loadCategories();
+    }
+    function closeCatModal() { document.getElementById('cat-modal').classList.remove('open'); }
+
+    async function loadCategories() {
+      try {
+        const { categories } = await api.admin.listCategories();
+        const list = document.getElementById('cat-list');
+        list.innerHTML = categories.map(c => `
+          <div style="display:flex;align-items:center;gap:10px">
+            <div style="width:12px;height:12px;border-radius:3px;background:${c.color};flex-shrink:0"></div>
+            <span style="flex:1;font-size:14px;font-weight:500">${esc(c.name)}</span>
+            <button class="btn btn-danger btn-sm" onclick="deleteCategory('${c.id}')">Delete</button>
+          </div>`).join('') || '<p class="text-muted text-sm">No categories yet</p>';
+      } catch {}
+    }
+
+    async function addCategory() {
+      const name  = document.getElementById('new-cat-name').value.trim();
+      const color = document.getElementById('new-cat-color').value;
+      if (!name) { toast('Name required', 'error'); return; }
+      try {
+        await api.admin.createCategory({ name, color });
+        toast('Category added', 'success');
+        document.getElementById('new-cat-name').value = '';
+        await loadCategories();
+      } catch { toast('Failed', 'error'); }
+    }
+
+    async function deleteCategory(id) {
+      confirmDialog('Delete this category?', async () => {
+        try {
+          await api.admin.deleteCategory(id);
+          await loadCategories();
+          toast('Deleted', 'success');
+        } catch { toast('Failed', 'error'); }
+      });
+    }
+
+    document.getElementById('cat-modal').addEventListener('click', e => { if (e.target.id === 'cat-modal') closeCatModal(); });
+    function esc(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+    init();
+  </script>
+</body>
+</html>
