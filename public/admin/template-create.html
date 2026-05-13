@@ -141,7 +141,7 @@
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
               Image Placement
             </div>
-            <p class="canvas-instructions">Select an image field, then draw a rectangle on the A4 canvas to define its placement and size in the document.</p>
+            <p class="canvas-instructions">Select an image field, then draw a rectangle on the document preview to define where the image will appear.</p>
 
             <div class="coord-field-select">
               <label class="input-label">Image Field</label>
@@ -150,13 +150,31 @@
               </select>
             </div>
 
-            <div class="canvas-wrap" id="canvas-wrap">
-              <canvas id="coord-canvas"></canvas>
+            <!-- Page navigation -->
+            <div id="page-nav" style="display:none;align-items:center;justify-content:space-between;margin-bottom:8px">
+              <button class="btn btn-sm" onclick="changePage(-1)" id="prev-page-btn" style="padding:4px 10px;font-size:12px">← Prev</button>
+              <span id="page-label" style="font-size:12px;color:var(--gray-500)">Page 1 of 1</span>
+              <button class="btn btn-sm" onclick="changePage(1)" id="next-page-btn" style="padding:4px 10px;font-size:12px">Next →</button>
+            </div>
+
+            <!-- Preview + drawing canvas stacked -->
+            <div class="canvas-wrap" id="canvas-wrap" style="position:relative;cursor:crosshair;user-select:none">
+              <!-- Document preview image -->
+              <img id="preview-img" style="display:block;width:100%;height:auto;pointer-events:none" alt="Document preview">
+              <!-- Loading state -->
+              <div id="preview-loading" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:var(--gray-50);border-radius:var(--radius-md)">
+                <div style="text-align:center;color:var(--gray-400)">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" style="margin:0 auto 8px;display:block;opacity:.4"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                  <div style="font-size:12px">Save template first<br>to see preview</div>
+                </div>
+              </div>
+              <!-- Drawing overlay canvas -->
+              <canvas id="coord-canvas" style="position:absolute;top:0;left:0;width:100%;height:100%"></canvas>
             </div>
 
             <div class="drawn-rect-info" id="rect-info"></div>
 
-            <button class="btn btn-primary save-coord-btn" id="save-coord-btn" onclick="saveCoords()" style="display:none">
+            <button class="btn btn-primary save-coord-btn" id="save-coord-btn" onclick="saveCoords()" style="display:none;margin-top:10px;width:100%">
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
               Save Position
             </button>
@@ -204,13 +222,9 @@
     let fieldIds = {}; // field_name -> id (after save, for coords)
     let templateId = editId;
 
-    // A4 at 96dpi ≈ 794 x 1123px; canvas display width
-    const A4_W_MM = 210, A4_H_MM = 297;
-    const CANVAS_W = 320;
-    const CANVAS_H = Math.round(CANVAS_W * A4_H_MM / A4_W_MM);
     let canvasDrawing = false, startX, startY, rect = null;
     let currentCanvasField = null;
-    let savedCoords = {}; // fieldName -> {x,y,w,h} in mm
+    let savedCoords = {}; // fieldName -> {x,y,w,h,page} in mm
 
     async function init() {
       const user = requireAdmin();
@@ -241,8 +255,13 @@
         document.getElementById('upload-card').style.display = 'none'; // no re-upload in edit mode
 
         parsedFields = fields.map(f => ({ ...f, id: f.id }));
-        fields.forEach(f => { fieldIds[f.field_name] = f.id; if (f.coords) savedCoords[f.field_name] = { x: f.coords.x, y: f.coords.y, w: f.coords.width, h: f.coords.height }; });
+        fields.forEach(f => {
+          fieldIds[f.field_name] = f.id;
+          if (f.coords) savedCoords[f.field_name] = { x: f.coords.x, y: f.coords.y, w: f.coords.width, h: f.coords.height, page: f.coords.page || 1 };
+        });
         showFields(parsedFields);
+        // Load preview now that we have a templateId
+        loadPreview(1);
       } catch { toast('Failed to load template', 'error'); }
     }
 
@@ -290,6 +309,7 @@
           document.getElementById('upload-card').style.display = 'none';
           history.replaceState({}, '', `/admin/template-create.html?id=${templateId}`);
           showFields(parsedFields);
+          loadPreview(1);
         } else {
           // Edit mode: just update meta + fields config
           await api.templates.update(editId, {
@@ -344,76 +364,173 @@
       btn.className = `req-toggle ${!isOn?'on':'off'}`;
     }
 
-    // ─── Canvas ───────────────────────────────────────────────
+    // ─── Preview + Canvas ─────────────────────────────────────
+    const A4_W_MM = 210, A4_H_MM = 297;
+    let canvasDrawing = false, startX, startY, rect = null;
+    let currentCanvasField = null;
+    let savedCoords = {}; // fieldName -> { x, y, w, h, page } in mm
+    let currentPage = 1;
+    let totalPages = 1;
+    let previewLoaded = false;
+    let canvasNaturalW = 1, canvasNaturalH = 1; // actual pixel dims of preview img
+
     function initCanvas() {
       const canvas = document.getElementById('coord-canvas');
-      canvas.width  = CANVAS_W;
-      canvas.height = CANVAS_H;
-      drawCanvas();
 
-      canvas.addEventListener('mousedown', e => { canvasDrawing = true; const r = canvas.getBoundingClientRect(); startX = e.clientX - r.left; startY = e.clientY - r.top; rect = null; });
+      canvas.addEventListener('mousedown', e => {
+        if (!previewLoaded || !currentCanvasField) return;
+        canvasDrawing = true;
+        const r = canvas.getBoundingClientRect();
+        startX = (e.clientX - r.left) * (canvas.width / r.width);
+        startY = (e.clientY - r.top)  * (canvas.height / r.height);
+        rect = null;
+      });
+
       canvas.addEventListener('mousemove', e => {
         if (!canvasDrawing) return;
         const r = canvas.getBoundingClientRect();
-        const x = e.clientX - r.left, y = e.clientY - r.top;
-        rect = { x: Math.min(startX, x), y: Math.min(startY, y), w: Math.abs(x-startX), h: Math.abs(y-startY) };
-        drawCanvas();
+        const x = (e.clientX - r.left) * (canvas.width / r.width);
+        const y = (e.clientY - r.top)  * (canvas.height / r.height);
+        rect = { x: Math.min(startX, x), y: Math.min(startY, y), w: Math.abs(x - startX), h: Math.abs(y - startY) };
+        drawOverlay();
       });
+
       canvas.addEventListener('mouseup', () => {
         canvasDrawing = false;
         if (rect && rect.w > 5 && rect.h > 5) showRectInfo();
       });
+
+      // Touch support
+      canvas.addEventListener('touchstart', e => { e.preventDefault(); simulateMouse(e, 'mousedown'); });
+      canvas.addEventListener('touchmove',  e => { e.preventDefault(); simulateMouse(e, 'mousemove'); });
+      canvas.addEventListener('touchend',   e => { e.preventDefault(); simulateMouse(e, 'mouseup'); });
     }
 
-    function drawCanvas() {
-      const canvas = document.getElementById('coord-canvas');
-      const ctx = canvas.getContext('2d');
-      ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+    function simulateMouse(e, type) {
+      const touch = e.touches[0] || e.changedTouches[0];
+      canvas.dispatchEvent(new MouseEvent(type, { clientX: touch.clientX, clientY: touch.clientY }));
+    }
 
-      // A4 page bg
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    async function loadPreview(page = 1) {
+      if (!templateId) return;
+      const img = document.getElementById('preview-img');
+      const loading = document.getElementById('preview-loading');
 
-      // Page border
-      ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1;
-      ctx.strokeRect(0, 0, CANVAS_W, CANVAS_H);
+      loading.style.display = 'flex';
+      loading.innerHTML = `<div style="text-align:center;color:var(--gray-400)">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="margin:0 auto 8px;display:block;animation:spin 1s linear infinite"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        <div style="font-size:12px">Generating preview…</div>
+      </div>`;
 
-      // Grid lines
-      ctx.strokeStyle = '#f1f5f9'; ctx.lineWidth = 0.5;
-      for (let x = 0; x < CANVAS_W; x += CANVAS_W / 21) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,CANVAS_H); ctx.stroke(); }
-      for (let y = 0; y < CANVAS_H; y += CANVAS_H / 29.7) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(CANVAS_W,y); ctx.stroke(); }
+      previewLoaded = false;
 
-      // Draw saved coords for all fields
-      Object.entries(savedCoords).forEach(([name, c]) => {
-        const px = mmToPx(c.x), py = mmToPx(c.y), pw = mmToPx(c.w), ph = mmToPx(c.h);
-        ctx.fillStyle = name === currentCanvasField ? 'rgba(26,95,212,0.15)' : 'rgba(26,95,212,0.07)';
-        ctx.fillRect(px, py, pw, ph);
-        ctx.strokeStyle = name === currentCanvasField ? '#1a5fd4' : '#93c5fd';
-        ctx.lineWidth = name === currentCanvasField ? 2 : 1;
-        ctx.strokeRect(px, py, pw, ph);
-        ctx.fillStyle = '#1a5fd4'; ctx.font = '10px sans-serif';
-        ctx.fillText(name, px+4, py+14);
-      });
+      try {
+        const token = getToken();
+        const url = api.templates.previewPage(templateId, page);
+        const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+        if (!res.ok) throw new Error('Preview failed');
 
-      // Draw current rect being drawn
-      if (rect) {
-        ctx.fillStyle = 'rgba(26,95,212,0.2)';
-        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-        ctx.strokeStyle = '#1a5fd4'; ctx.lineWidth = 2;
-        ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+        totalPages = parseInt(res.headers.get('X-Page-Count') || '1');
+        currentPage = page;
+
+        const blob = await res.blob();
+        const objectUrl = URL.createObjectURL(blob);
+
+        img.onload = () => {
+          canvasNaturalW = img.naturalWidth;
+          canvasNaturalH = img.naturalHeight;
+          // Size the overlay canvas to match the image
+          const canvas = document.getElementById('coord-canvas');
+          canvas.width  = canvasNaturalW;
+          canvas.height = canvasNaturalH;
+          previewLoaded = true;
+          loading.style.display = 'none';
+          updatePageNav();
+          drawOverlay();
+          URL.revokeObjectURL(objectUrl);
+        };
+        img.src = objectUrl;
+      } catch (err) {
+        loading.innerHTML = `<div style="text-align:center;color:var(--red-400);font-size:12px;padding:16px">Preview unavailable<br><span style="color:var(--gray-400)">${err.message}</span></div>`;
       }
     }
 
-    function mmToPx(mm) { return (mm / A4_W_MM) * CANVAS_W; }
-    function pxToMm(px) { return Math.round((px / CANVAS_W) * A4_W_MM * 10) / 10; }
+    function updatePageNav() {
+      const nav = document.getElementById('page-nav');
+      nav.style.display = totalPages > 1 ? 'flex' : 'none';
+      document.getElementById('page-label').textContent = `Page ${currentPage} of ${totalPages}`;
+      document.getElementById('prev-page-btn').disabled = currentPage <= 1;
+      document.getElementById('next-page-btn').disabled = currentPage >= totalPages;
+    }
+
+    function changePage(delta) {
+      const newPage = currentPage + delta;
+      if (newPage < 1 || newPage > totalPages) return;
+      rect = null;
+      document.getElementById('rect-info').style.display = 'none';
+      document.getElementById('save-coord-btn').style.display = 'none';
+      loadPreview(newPage);
+    }
+
+    function drawOverlay() {
+      const canvas = document.getElementById('coord-canvas');
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Draw saved coords for this page
+      Object.entries(savedCoords).forEach(([name, c]) => {
+        if ((c.page || 1) !== currentPage) return;
+        const px = mmToCanvas(c.x, 'x'), py = mmToCanvas(c.y, 'y');
+        const pw = mmToCanvas(c.w, 'x'), ph = mmToCanvas(c.h, 'y');
+        const isActive = name === currentCanvasField;
+
+        ctx.fillStyle = isActive ? 'rgba(26,95,212,0.18)' : 'rgba(26,95,212,0.08)';
+        ctx.fillRect(px, py, pw, ph);
+        ctx.strokeStyle = isActive ? '#1a5fd4' : '#93c5fd';
+        ctx.lineWidth = isActive ? 2.5 : 1.5;
+        ctx.strokeRect(px, py, pw, ph);
+
+        // Label
+        ctx.fillStyle = isActive ? '#1a5fd4' : '#60a5fa';
+        ctx.font = `bold ${Math.max(11, canvas.width * 0.028)}px sans-serif`;
+        ctx.fillText(name, px + 5, py + Math.max(14, canvas.width * 0.035));
+      });
+
+      // Draw in-progress rect
+      if (rect) {
+        ctx.fillStyle = 'rgba(26,95,212,0.2)';
+        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+        ctx.strokeStyle = '#1a5fd4';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 3]);
+        ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+        ctx.setLineDash([]);
+      }
+    }
+
+    // Convert mm → canvas pixels (uses actual image pixel size)
+    function mmToCanvas(mm, axis) {
+      const canvas = document.getElementById('coord-canvas');
+      return axis === 'x'
+        ? (mm / A4_W_MM) * canvas.width
+        : (mm / A4_H_MM) * canvas.height;
+    }
+
+    // Convert canvas pixels → mm
+    function canvasToMm(px, axis) {
+      const canvas = document.getElementById('coord-canvas');
+      return axis === 'x'
+        ? Math.round((px / canvas.width)  * A4_W_MM * 10) / 10
+        : Math.round((px / canvas.height) * A4_H_MM * 10) / 10;
+    }
 
     function showRectInfo() {
       if (!rect) return;
-      const xMm = pxToMm(rect.x), yMm = pxToMm(rect.y);
-      const wMm = pxToMm(rect.w), hMm = pxToMm(rect.h);
+      const xMm = canvasToMm(rect.x, 'x'), yMm = canvasToMm(rect.y, 'y');
+      const wMm = canvasToMm(rect.w, 'x'), hMm = canvasToMm(rect.h, 'y');
       const info = document.getElementById('rect-info');
       info.style.display = 'block';
-      info.innerHTML = `Position: <strong>${xMm}×${yMm}mm</strong> &nbsp; Size: <strong>${wMm}×${hMm}mm</strong>`;
+      info.innerHTML = `Position: <strong>${xMm}×${yMm} mm</strong> &nbsp; Size: <strong>${wMm}×${hMm} mm</strong>`;
       document.getElementById('save-coord-btn').style.display = 'flex';
     }
 
@@ -422,13 +539,20 @@
       rect = null;
       document.getElementById('rect-info').style.display = 'none';
       document.getElementById('save-coord-btn').style.display = 'none';
-      // Load existing coords for this field
+
+      // If this field has saved coords on a different page, jump there
       if (currentCanvasField && savedCoords[currentCanvasField]) {
         const c = savedCoords[currentCanvasField];
-        rect = { x: mmToPx(c.x), y: mmToPx(c.y), w: mmToPx(c.w), h: mmToPx(c.h) };
+        const fieldPage = c.page || 1;
+        if (fieldPage !== currentPage) {
+          loadPreview(fieldPage);
+          return;
+        }
+        // Restore rect for editing
+        rect = { x: mmToCanvas(c.x,'x'), y: mmToCanvas(c.y,'y'), w: mmToCanvas(c.w,'x'), h: mmToCanvas(c.h,'y') };
         showRectInfo();
       }
-      drawCanvas();
+      drawOverlay();
     }
 
     async function saveCoords() {
@@ -436,15 +560,17 @@
       const fieldId = fieldIds[currentCanvasField];
       if (!fieldId) { toast('Save the template first', 'error'); return; }
 
-      const xMm = pxToMm(rect.x), yMm = pxToMm(rect.y);
-      const wMm = pxToMm(rect.w), hMm = pxToMm(rect.h);
+      const xMm = canvasToMm(rect.x, 'x'), yMm = canvasToMm(rect.y, 'y');
+      const wMm = canvasToMm(rect.w, 'x'), hMm = canvasToMm(rect.h, 'y');
 
       try {
-        await api.templates.saveCoords(templateId, { field_id: fieldId, page: 1, x: xMm, y: yMm, width: wMm, height: hMm });
-        savedCoords[currentCanvasField] = { x: xMm, y: yMm, w: wMm, h: hMm };
-        toast(`Coordinates saved for ${currentCanvasField}`, 'success');
-        drawCanvas();
-      } catch (err) { toast(err.message || 'Failed to save coords', 'error'); }
+        await api.templates.saveCoords(templateId, { field_id: fieldId, page: currentPage, x: xMm, y: yMm, width: wMm, height: hMm });
+        savedCoords[currentCanvasField] = { x: xMm, y: yMm, w: wMm, h: hMm, page: currentPage };
+        toast(`Position saved for "${currentCanvasField}"`, 'success');
+        drawOverlay();
+      } catch (err) {
+        toast(err.message || 'Failed to save coords', 'error');
+      }
     }
 
     function esc(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
