@@ -222,9 +222,7 @@
     let fieldIds = {}; // field_name -> id (after save, for coords)
     let templateId = editId;
 
-    let canvasDrawing = false, startX, startY, rect = null;
-    let currentCanvasField = null;
-    let savedCoords = {}; // fieldName -> {x,y,w,h,page} in mm
+
 
     async function init() {
       const user = requireAdmin();
