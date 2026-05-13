@@ -11,6 +11,35 @@ const Docxtemplater = require('docxtemplater');
  *   {type:select:fieldname}  → select field
  *   {type:image:fieldname}   → image field (requires canvas coords)
  */
+
+/**
+ * Word's XML editor often splits a single tag like {type:date:foo} across
+ * multiple <w:r> runs. For example:
+ *   <w:r><w:t>{type:</w:t></w:r><w:r><w:t>date:</w:t></w:r><w:r><w:t>foo}</w:t></w:r>
+ *
+ * A naive regex on the raw XML will never find the full tag.
+ * docxtemplater handles this internally by reassembling runs before substitution,
+ * which is why generation succeeds — but our parser was reading raw XML and missing
+ * the split tags. The fix: reconstruct the logical text for each paragraph by
+ * concatenating <w:t> text nodes (stripping all XML markup), then run the regex
+ * on that plain text.
+ */
+function extractLogicalText(xmlContent) {
+  // Strategy: for each paragraph (<w:p>…</w:p>), collect all <w:t> values
+  // in order and join them. This mirrors how Word renders the text and is
+  // exactly what docxtemplater does before tag substitution.
+  const paragraphs = xmlContent.match(/<w:p[ >][\s\S]*?<\/w:p>/g) || [];
+  const lines = [];
+
+  for (const para of paragraphs) {
+    // Extract all <w:t> or <w:t xml:space="preserve"> text nodes
+    const texts = [...para.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map(m => m[1]);
+    lines.push(texts.join(''));
+  }
+
+  return lines.join('\n');
+}
+
 function parseTemplate(buffer) {
   const zip = new PizZip(buffer);
   const doc = new Docxtemplater(zip, {
@@ -20,11 +49,13 @@ function parseTemplate(buffer) {
     errorLogging: false,
   });
 
-  // Get raw XML to extract tags manually (more reliable than docxtemplater's internal)
   const xmlContent = zip.files['word/document.xml'].asText();
 
-  // Match all {something} patterns
-  const rawTags = [...xmlContent.matchAll(/\{([^}]+)\}/g)].map(m => m[1]);
+  // Reconstruct logical text (handles tags split across XML runs by Word)
+  const logicalText = extractLogicalText(xmlContent);
+
+  // Match all {something} patterns on the reassembled text
+  const rawTags = [...logicalText.matchAll(/\{([^}]+)\}/g)].map(m => m[1]);
 
   // Deduplicate
   const seen = new Set();
