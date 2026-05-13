@@ -3,8 +3,10 @@ const multer = require('multer');
 const { v4: uuidv4 } = require('uuid');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+const { execFile } = require('child_process');
 const { queryAll, queryOne, run, batch } = require('../services/d1');
-const { upload: r2Upload, remove: r2Remove, templateKey } = require('../services/r2');
+const { upload: r2Upload, remove: r2Remove, templateKey, download: r2Download } = require('../services/r2');
 const { parseTemplate } = require('../services/parser');
 const { log, Actions } = require('../services/activity');
 const auth = require('../middleware/auth');
@@ -227,6 +229,60 @@ router.post('/:id/image-coords', auth, adminOnly, async (req, res) => {
     res.json({ message: 'Image coordinates saved' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to save image coordinates' });
+  }
+});
+
+// GET /api/templates/:id/preview-page?page=1 — render a page of the template as PNG
+// Uses LibreOffice to convert docx → PDF, then sharp to extract a page as PNG
+router.get('/:id/preview-page', auth, adminOnly, async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page) || 1);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'doceasy-preview-'));
+
+  try {
+    const template = await queryOne('SELECT * FROM templates WHERE id = ? AND is_active = 1', [req.params.id]);
+    if (!template) return res.status(404).json({ error: 'Template not found' });
+
+    // Download docx from R2
+    const docxBuf = await r2Download(template.r2_key);
+    const docxPath = path.join(tmpDir, 'template.docx');
+    fs.writeFileSync(docxPath, docxBuf);
+
+    // Convert docx → PNG pages via LibreOffice
+    // --headless --convert-to png outputs one PNG per page: template1.png, template2.png ...
+    await new Promise((resolve, reject) => {
+      execFile('libreoffice', [
+        '--headless',
+        '--convert-to', 'png',
+        '--outdir', tmpDir,
+        docxPath,
+      ], { timeout: 30000 }, (err, stdout, stderr) => {
+        if (err) return reject(new Error(`LibreOffice failed: ${stderr || err.message}`));
+        resolve();
+      });
+    });
+
+    // LibreOffice names output: template.png (single page) or template1.png, template2.png ...
+    // Find the right page file
+    const files = fs.readdirSync(tmpDir).filter(f => f.endsWith('.png'));
+    files.sort();
+
+    // Page index into sorted list
+    const pageFile = files[page - 1] || files[0];
+    if (!pageFile) return res.status(404).json({ error: 'No preview generated' });
+
+    const imgBuf = fs.readFileSync(path.join(tmpDir, pageFile));
+
+    // Also return total page count in header
+    res.setHeader('X-Page-Count', files.length);
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(imgBuf);
+  } catch (err) {
+    console.error('Preview error:', err);
+    res.status(500).json({ error: err.message || 'Preview failed' });
+  } finally {
+    // Clean up tmp dir
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
   }
 });
 
