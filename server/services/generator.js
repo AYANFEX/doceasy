@@ -1,13 +1,18 @@
 const PizZip = require('pizzip');
 const Docxtemplater = require('docxtemplater');
+const ImageModule = require('docxtemplater-image-module-free');
 const sharp = require('sharp');
 const { download } = require('./r2');
-const { queryAll, queryOne } = require('./d1');
+const { queryAll } = require('./d1');
 
 /**
- * Generate a .docx buffer from a template and field data
+ * Generate a .docx buffer from a template and field data.
+ *
+ * Image fields use docxtemplater-image-module-free so that {type:image:fieldName}
+ * tags are replaced with actual embedded images rather than base64 text.
+ *
  * @param {string} templateR2Key - R2 key for the template .docx
- * @param {object} fieldData - { field_name: value, ... }
+ * @param {object} fieldData     - { field_name: value, ... }  (text / date / etc.)
  * @param {object[]} imageFields - [{ field_name, r2_key, coords: { width, height } }]
  * @returns {Buffer} generated .docx buffer
  */
@@ -15,44 +20,70 @@ async function generateDocument(templateR2Key, fieldData, imageFields = []) {
   // Download template from R2
   const templateBuffer = await download(templateR2Key);
 
-  const zip = new PizZip(templateBuffer);
-
-  // Build data object for docxtemplater
-  const data = { ...fieldData };
-
-  // Process image fields — convert to base64 for docxtemplater image module
-  // We use a simple inline approach: replace image tags with processed images
-  const imageData = {};
+  // Pre-fetch and resize every image so getImage() can be synchronous
+  // (the free image module does not support async getImage)
+  const imageBuffers = {}; // field_name → Buffer (resized JPEG)
   for (const imgField of imageFields) {
     try {
       const imgBuffer = await download(imgField.r2_key);
       const coords = imgField.coords;
 
-      // Resize image to the canvas-defined dimensions (convert mm to px at 96dpi)
-      const widthPx = Math.round((coords.width / 25.4) * 96);
+      // Convert mm → pixels at 96 dpi
+      const widthPx  = Math.round((coords.width  / 25.4) * 96);
       const heightPx = Math.round((coords.height / 25.4) * 96);
 
-      const resized = await sharp(imgBuffer)
+      imageBuffers[imgField.field_name] = await sharp(imgBuffer)
         .resize(widthPx, heightPx, { fit: 'fill' })
         .jpeg({ quality: 90 })
         .toBuffer();
-
-      imageData[imgField.field_name] = resized;
     } catch (err) {
       console.error(`Image processing failed for ${imgField.field_name}:`, err.message);
     }
   }
 
-  // Merge image data into template data
-  // Image fields are stored as base64 in the tag value
-  for (const [key, buf] of Object.entries(imageData)) {
-    data[key] = buf.toString('base64');
+  // Build a map of field_name → { width, height } in cm (docxtemplater uses cm)
+  const coordsMap = {};
+  for (const imgField of imageFields) {
+    coordsMap[imgField.field_name] = {
+      // coords are stored in mm; image module wants cm
+      width:  imgField.coords.width  / 10,
+      height: imgField.coords.height / 10,
+    };
+  }
+
+  // Configure image module
+  const imageModule = new ImageModule({
+    // Called with the tag value — we stored field_name as the tag value
+    getImage(tagValue) {
+      const buf = imageBuffers[tagValue];
+      if (!buf) throw new Error(`No image buffer for field: ${tagValue}`);
+      return buf;
+    },
+    getSize(img, tagValue) {
+      const c = coordsMap[tagValue];
+      if (c) return [c.width, c.height]; // [widthCm, heightCm]
+      // Fallback: 5×5 cm
+      return [5, 5];
+    },
+  });
+
+  const zip = new PizZip(templateBuffer);
+
+  // Build the data object.
+  // Text/date/number/select fields are passed as-is.
+  // Image fields: the tag value must equal the field_name so getImage() can look it up.
+  const data = { ...fieldData };
+  for (const imgField of imageFields) {
+    if (imageBuffers[imgField.field_name]) {
+      data[imgField.field_name] = imgField.field_name; // tag value = key into imageBuffers
+    }
   }
 
   const doc = new Docxtemplater(zip, {
+    modules: [imageModule],
     paragraphLoop: true,
     linebreaks: true,
-    nullGetter: () => '', // empty string for missing fields
+    nullGetter: () => '',
   });
 
   doc.render(data);
@@ -61,11 +92,10 @@ async function generateDocument(templateR2Key, fieldData, imageFields = []) {
 }
 
 /**
- * Build the full image fields array for generation
- * Loads image coords from D1 and image r2_keys from document_images
+ * Build the full image fields array for generation.
+ * Loads image coords from D1 and image r2_keys from document_images.
  */
 async function buildImageFields(templateId, documentId) {
-  // Get all image fields for this template
   const imageFieldDefs = await queryAll(
     `SELECT f.field_name, ic.width, ic.height, ic.x, ic.y, ic.page
      FROM fields f
@@ -76,7 +106,6 @@ async function buildImageFields(templateId, documentId) {
 
   if (!imageFieldDefs.length) return [];
 
-  // Get uploaded image r2_keys for this document
   const uploadedImages = await queryAll(
     'SELECT field_name, r2_key FROM document_images WHERE document_id = ?',
     [documentId]
@@ -84,9 +113,8 @@ async function buildImageFields(templateId, documentId) {
 
   const uploadedMap = Object.fromEntries(uploadedImages.map(i => [i.field_name, i.r2_key]));
 
-  // Combine
   return imageFieldDefs
-    .filter(f => uploadedMap[f.field_name]) // only fields with uploaded images
+    .filter(f => uploadedMap[f.field_name])
     .map(f => ({
       field_name: f.field_name,
       r2_key: uploadedMap[f.field_name],
