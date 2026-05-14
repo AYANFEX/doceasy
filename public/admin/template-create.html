@@ -6,6 +6,734 @@
   <title>Template Editor — DOCEASY</title>
   <link rel="stylesheet" href="/assets/css/main.css">
   <style>
+    .editor-layout { display: grid; grid-template-columns: 1fr 380px; gap: 24px; align-items: start; }
+    .editor-card { background: var(--white); border-radius: var(--radius-xl); padding: 28px 32px; border: 1px solid var(--gray-100); margin-bottom: 20px; }
+    .editor-card-title { font-family: var(--font-display); font-size: 16px; font-weight: 800; color: var(--gray-800); margin-bottom: 20px; display: flex; align-items: center; gap: 8px; }
+
+    /* Upload zones */
+    .upload-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .drop-zone {
+      border: 2px dashed var(--gray-200); border-radius: var(--radius-lg);
+      padding: 32px 16px; text-align: center; cursor: pointer;
+      transition: all var(--transition); position: relative;
+    }
+    .drop-zone:hover, .drop-zone.drag-over { border-color: var(--blue-400); background: var(--blue-50); }
+    .drop-zone input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+    .drop-zone.has-file { border-style: solid; border-color: var(--blue-300); background: var(--blue-50); }
+    .drop-icon svg { width: 32px; height: 32px; color: var(--gray-300); margin: 0 auto 10px; display: block; }
+    .drop-title { font-family: var(--font-display); font-size: 13px; font-weight: 700; color: var(--gray-700); margin-bottom: 4px; }
+    .drop-sub { font-size: 11px; color: var(--gray-400); line-height: 1.4; }
+    .file-selected { display: flex; align-items: center; gap: 10px; justify-content: center; flex-direction: column; }
+    .file-icon { width: 36px; height: 36px; border-radius: var(--radius-sm); background: var(--blue-100); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .file-icon svg { width: 18px; height: 18px; color: var(--blue-600); }
+
+    /* Progress bar */
+    .upload-progress { margin-top: 16px; display: none; }
+    .progress-bar-track { height: 6px; background: var(--gray-100); border-radius: 100px; overflow: hidden; }
+    .progress-bar-fill { height: 100%; background: var(--blue-500); border-radius: 100px; transition: width 0.2s ease; width: 0%; }
+    .progress-label { font-size: 12px; color: var(--gray-400); margin-top: 6px; text-align: center; }
+
+    /* Fields editor */
+    .field-row {
+      display: grid; grid-template-columns: 1fr 140px 60px 36px;
+      gap: 8px; align-items: center; padding: 10px 0;
+      border-bottom: 1px solid var(--gray-50);
+    }
+    .field-row:last-child { border-bottom: none; }
+    .field-name-tag { font-family: monospace; font-size: 13px; color: var(--blue-600); background: var(--blue-50); padding: 4px 10px; border-radius: var(--radius-sm); }
+    .field-type-badge { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 100px; }
+    .req-toggle { width: 36px; height: 20px; border-radius: 100px; border: none; cursor: pointer; transition: background var(--transition); position: relative; }
+    .req-toggle.on { background: var(--blue-500); }
+    .req-toggle.off { background: var(--gray-200); }
+    .req-toggle::after { content: ''; position: absolute; width: 14px; height: 14px; border-radius: 50%; background: white; top: 3px; transition: left var(--transition); }
+    .req-toggle.on::after { left: 19px; }
+    .req-toggle.off::after { left: 3px; }
+
+    /* Canvas */
+    .canvas-wrap { position: relative; border: 1px solid var(--gray-200); border-radius: var(--radius-md); overflow: hidden; cursor: crosshair; background: #f0f0f0; touch-action: none; }
+    #coord-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; }
+    .canvas-instructions { font-size: 13px; color: var(--gray-400); margin-bottom: 12px; line-height: 1.5; }
+    .coord-field-select { margin-bottom: 12px; }
+    .canvas-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .toggle-text-btn { font-size: 12px; color: var(--gray-500); background: var(--gray-100); border: none; border-radius: var(--radius-sm); padding: 4px 10px; cursor: pointer; display: flex; align-items: center; gap: 5px; }
+    .toggle-text-btn:hover { background: var(--gray-200); }
+    .drawn-rect-info { background: var(--blue-50); border: 1px solid var(--blue-100); border-radius: var(--radius-md); padding: 10px 14px; font-size: 13px; color: var(--blue-800); margin-top: 10px; display: none; }
+
+    /* Screenshot upload in canvas card */
+    .ss-upload-strip { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--gray-50); border-radius: var(--radius-md); margin-bottom: 12px; border: 1px dashed var(--gray-200); cursor: pointer; position: relative; transition: all var(--transition); }
+    .ss-upload-strip:hover { border-color: var(--blue-300); background: var(--blue-50); }
+    .ss-upload-strip input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+    .ss-upload-strip.has-file { border-style: solid; border-color: var(--blue-300); }
+
+    /* Btn loading state */
+    .btn-loading { opacity: 0.7; pointer-events: none; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .spin { animation: spin 0.8s linear infinite; display: inline-block; }
+
+    @media (max-width: 960px) { .editor-layout { grid-template-columns: 1fr; } .upload-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <div id="sidebar-container"></div>
+    <main class="main-content">
+      <div class="page-header">
+        <div class="page-header-left">
+          <a href="/admin/templates.html" style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--gray-400);margin-bottom:8px;font-weight:600">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+            Templates
+          </a>
+          <h1 class="page-title" id="page-title">New Template</h1>
+        </div>
+        <div class="page-header-actions">
+          <button class="btn btn-primary" id="save-btn" onclick="saveTemplate()">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+            <span id="save-btn-text">Upload & Save</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="editor-layout">
+        <div>
+          <!-- Basic info -->
+          <div class="editor-card">
+            <div class="editor-card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              Template Info
+            </div>
+            <div class="flex-col gap-4">
+              <div class="input-group">
+                <label class="input-label">Template Name <span class="required">*</span></label>
+                <input class="input" type="text" id="t-name" placeholder="e.g. Employment Contract">
+              </div>
+              <div class="input-group">
+                <label class="input-label">Description</label>
+                <textarea class="input" id="t-desc" rows="2" placeholder="Brief description of this template..."></textarea>
+              </div>
+              <div class="input-group">
+                <label class="input-label">Category</label>
+                <select class="input" id="t-category">
+                  <option value="">No category</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- File upload (create mode only) -->
+          <div class="editor-card" id="upload-card">
+            <div class="editor-card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+              Upload Files
+            </div>
+            <div class="upload-grid">
+              <!-- Docx drop zone -->
+              <div>
+                <label class="input-label" style="margin-bottom:6px">Document <span class="required">*</span></label>
+                <div class="drop-zone" id="drop-zone-docx">
+                  <input type="file" accept=".docx" id="file-input" onchange="onFileSelect(event, 'docx')">
+                  <div id="drop-content-docx">
+                    <div class="drop-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg></div>
+                    <div class="drop-title">Drop .docx here</div>
+                    <div class="drop-sub">Use {field} tags inside</div>
+                  </div>
+                </div>
+              </div>
+              <!-- Screenshot drop zone -->
+              <div>
+                <label class="input-label" style="margin-bottom:6px">Screenshot <span style="color:var(--gray-400);font-weight:400">(optional)</span></label>
+                <div class="drop-zone" id="drop-zone-ss">
+                  <input type="file" accept="image/*" id="screenshot-input" onchange="onFileSelect(event, 'ss')">
+                  <div id="drop-content-ss">
+                    <div class="drop-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg></div>
+                    <div class="drop-title">Screenshot of doc</div>
+                    <div class="drop-sub">Used as canvas underlay</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <!-- Upload progress -->
+            <div class="upload-progress" id="upload-progress">
+              <div class="progress-bar-track"><div class="progress-bar-fill" id="progress-fill"></div></div>
+              <div class="progress-label" id="progress-label">Uploading…</div>
+            </div>
+          </div>
+
+          <!-- Fields editor -->
+          <div class="editor-card" id="fields-card" style="display:none">
+            <div class="editor-card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
+              Detected Fields
+              <span class="badge badge-blue" id="field-count-badge">0</span>
+            </div>
+            <p style="font-size:13px;color:var(--gray-400);margin-bottom:16px">Edit labels, set field types and toggle required. Image fields need coordinates set in the panel →</p>
+            <div class="field-row" style="padding-bottom:8px;border-bottom:2px solid var(--gray-100)">
+              <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--gray-400)">Field Tag</span>
+              <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--gray-400)">Type</span>
+              <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--gray-400)">Req</span>
+              <span></span>
+            </div>
+            <div id="fields-list"></div>
+            <div style="margin-top:16px">
+              <button class="btn btn-primary" id="save-fields-btn" onclick="saveFieldsOnly()">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                <span id="save-fields-btn-text">Save Fields</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Side panel: image coordinates -->
+        <div>
+          <div class="editor-card" id="canvas-card" style="display:none">
+            <div class="editor-card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+              Image Placement
+            </div>
+
+            <!-- Screenshot upload strip (edit mode) -->
+            <div class="ss-upload-strip" id="ss-upload-strip" style="display:none">
+              <input type="file" accept="image/*" id="ss-edit-input" onchange="uploadScreenshotEdit(event)">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="flex-shrink:0;color:var(--gray-400)"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+              <div>
+                <div id="ss-strip-label" style="font-size:13px;font-weight:600;color:var(--gray-600)">Upload screenshot</div>
+                <div style="font-size:11px;color:var(--gray-400)">Replaces canvas underlay</div>
+              </div>
+            </div>
+
+            <p class="canvas-instructions">Select an image field, then draw a rectangle on the preview to mark where the image will appear.</p>
+
+            <div class="coord-field-select">
+              <label class="input-label">Image Field</label>
+              <select class="input" id="canvas-field-select" onchange="onCanvasFieldChange()">
+                <option value="">Select image field...</option>
+              </select>
+            </div>
+
+            <div class="canvas-toolbar">
+              <span style="font-size:12px;color:var(--gray-400)" id="canvas-hint">Draw a rectangle on the preview below</span>
+              <button class="toggle-text-btn" id="toggle-text-btn" onclick="toggleTextLayer()" style="display:none">
+                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                <span id="toggle-text-label">Hide text</span>
+              </button>
+            </div>
+
+            <!-- Preview + drawing canvas stacked -->
+            <div class="canvas-wrap" id="canvas-wrap" style="min-height:200px">
+              <iframe id="preview-iframe" style="display:block;width:100%;border:none;pointer-events:none" sandbox="allow-same-origin" title="Document preview"></iframe>
+              <div id="preview-loading" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:var(--gray-50)">
+                <div style="text-align:center;color:var(--gray-400)">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" style="margin:0 auto 8px;display:block;opacity:.4"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                  <div style="font-size:12px">Save template first<br>to see preview</div>
+                </div>
+              </div>
+              <canvas id="coord-canvas"></canvas>
+            </div>
+
+            <div class="drawn-rect-info" id="rect-info"></div>
+
+            <button class="btn btn-primary" id="save-coord-btn" onclick="saveCoords()" style="display:none;margin-top:10px;width:100%">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+              <span id="save-coord-btn-text">Save Position</span>
+            </button>
+          </div>
+
+          <div class="editor-card">
+            <div class="editor-card-title">Tag Reference</div>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <div style="display:flex;gap:8px;align-items:flex-start">
+                <code style="background:var(--gray-100);padding:2px 8px;border-radius:4px;font-size:12px;color:var(--blue-700);white-space:nowrap">{field_name}</code>
+                <span style="font-size:13px;color:var(--gray-500)">Text field</span>
+              </div>
+              <div style="display:flex;gap:8px;align-items:flex-start">
+                <code style="background:var(--gray-100);padding:2px 8px;border-radius:4px;font-size:12px;color:var(--blue-700);white-space:nowrap">{type:date:field}</code>
+                <span style="font-size:13px;color:var(--gray-500)">Date picker</span>
+              </div>
+              <div style="display:flex;gap:8px;align-items:flex-start">
+                <code style="background:var(--gray-100);padding:2px 8px;border-radius:4px;font-size:12px;color:var(--blue-700);white-space:nowrap">{type:number:field}</code>
+                <span style="font-size:13px;color:var(--gray-500)">Number input</span>
+              </div>
+              <div style="display:flex;gap:8px;align-items:flex-start">
+                <code style="background:var(--gray-100);padding:2px 8px;border-radius:4px;font-size:12px;color:var(--blue-700);white-space:nowrap">{type:image:photo}</code>
+                <span style="font-size:13px;color:var(--gray-500)">Image upload (draw size)</span>
+              </div>
+              <div style="display:flex;gap:8px;align-items:flex-start">
+                <code style="background:var(--gray-100);padding:2px 8px;border-radius:4px;font-size:12px;color:var(--blue-700);white-space:nowrap">{type:textarea:field}</code>
+                <span style="font-size:13px;color:var(--gray-500)">Multi-line text</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast-container"></div>
+  <script src="/config.js"></script>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/auth.js"></script>
+  <script src="/assets/js/sidebar.js"></script>
+  <script>
+    const urlParams = new URLSearchParams(location.search);
+    const editId = urlParams.get('id');
+    let parsedFields = [];
+    let fieldIds = {};
+    let templateId = editId;
+
+    // ─── Button helpers ───────────────────────────────────────
+    function setBtnLoading(id, loading, label) {
+      const btn = document.getElementById(id);
+      const textEl = document.getElementById(id + '-text') || btn;
+      if (loading) {
+        btn.classList.add('btn-loading');
+        if (textEl !== btn) textEl.innerHTML = `<span class="spin">↻</span> ${label || 'Loading…'}`;
+      } else {
+        btn.classList.remove('btn-loading');
+        if (textEl !== btn) textEl.textContent = label || textEl.dataset.default || '';
+      }
+    }
+
+    // ─── Init ─────────────────────────────────────────────────
+    async function init() {
+      const user = requireAdmin();
+      if (!user) return;
+      renderSidebar();
+      renderUserInSidebar(user);
+      await loadCategories();
+      if (editId) await loadTemplate(editId);
+      initCanvas();
+    }
+
+    async function loadCategories() {
+      try {
+        const { categories } = await api.admin.listCategories();
+        const sel = document.getElementById('t-category');
+        categories.forEach(c => sel.innerHTML += `<option value="${c.id}">${esc(c.name)}</option>`);
+      } catch {}
+    }
+
+    async function loadTemplate(id) {
+      try {
+        const { template, fields } = await api.templates.get(id);
+        document.getElementById('page-title').textContent = 'Edit Template';
+        document.getElementById('save-btn-text').textContent = 'Save Changes';
+        document.getElementById('t-name').value = template.name;
+        document.getElementById('t-desc').value = template.description || '';
+        document.getElementById('t-category').value = template.category_id || '';
+        document.getElementById('upload-card').style.display = 'none';
+
+        parsedFields = fields.map(f => ({ ...f }));
+        fields.forEach(f => {
+          fieldIds[f.field_name] = f.id;
+          if (f.coords) savedCoords[f.field_name] = { x: f.coords.x, y: f.coords.y, w: f.coords.width, h: f.coords.height };
+        });
+        showFields(parsedFields);
+        loadPreview();
+
+        // Show screenshot upload strip in edit mode
+        document.getElementById('ss-upload-strip').style.display = 'flex';
+        if (template.screenshot_key) {
+          document.getElementById('ss-strip-label').textContent = 'Replace screenshot';
+          document.getElementById('ss-upload-strip').classList.add('has-file');
+        }
+      } catch { toast('Failed to load template', 'error'); }
+    }
+
+    // ─── File selection display ───────────────────────────────
+    function onFileSelect(e, type) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const isDocx = type === 'docx';
+      const dz = document.getElementById(isDocx ? 'drop-zone-docx' : 'drop-zone-ss');
+      const content = document.getElementById(isDocx ? 'drop-content-docx' : 'drop-content-ss');
+      dz.classList.add('has-file');
+      content.innerHTML = `
+        <div class="file-selected">
+          <div class="file-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></div>
+          <div style="text-align:center">
+            <div style="font-weight:600;font-size:12px;word-break:break-all">${esc(file.name)}</div>
+            <div style="font-size:11px;color:var(--gray-400)">${(file.size/1024).toFixed(1)} KB</div>
+          </div>
+        </div>`;
+    }
+
+    // ─── Save / Upload ────────────────────────────────────────
+    async function saveTemplate() {
+      const name = document.getElementById('t-name').value.trim();
+      if (!name) { toast('Template name is required', 'error'); return; }
+
+      setBtnLoading('save-btn', true, 'Saving…');
+
+      try {
+        if (!editId) {
+          const file = document.getElementById('file-input').files[0];
+          if (!file) { toast('Please select a .docx file', 'error'); return; }
+
+          const fd = new FormData();
+          fd.append('file', file);
+          fd.append('name', name);
+          fd.append('description', document.getElementById('t-desc').value);
+          fd.append('category_id', document.getElementById('t-category').value);
+
+          const ssFile = document.getElementById('screenshot-input').files[0];
+          if (ssFile) fd.append('screenshot', ssFile);
+
+          // Show progress bar
+          const prog = document.getElementById('upload-progress');
+          const fill = document.getElementById('progress-fill');
+          const label = document.getElementById('progress-label');
+          prog.style.display = 'block';
+
+          // Simulate progress while uploading (XHR for real progress)
+          let pct = 0;
+          const ticker = setInterval(() => {
+            pct = Math.min(pct + 5, 85);
+            fill.style.width = pct + '%';
+            label.textContent = `Uploading… ${pct}%`;
+          }, 200);
+
+          let res;
+          try {
+            res = await api.templates.upload(fd);
+          } finally {
+            clearInterval(ticker);
+            fill.style.width = '100%';
+            label.textContent = 'Processing…';
+          }
+
+          templateId = res.id;
+          parsedFields = res.fields;
+          parsedFields.forEach((f, i) => f.order_index = i);
+
+          const full = await api.templates.get(templateId);
+          full.fields.forEach(f => { fieldIds[f.field_name] = f.id; });
+
+          prog.style.display = 'none';
+          toast(`Template uploaded — ${parsedFields.length} field${parsedFields.length !== 1 ? 's' : ''} detected`, 'success');
+          document.getElementById('upload-card').style.display = 'none';
+          document.getElementById('ss-upload-strip').style.display = 'flex';
+          history.replaceState({}, '', `/admin/template-create.html?id=${templateId}`);
+          document.getElementById('save-btn-text').textContent = 'Save Changes';
+          showFields(parsedFields);
+          loadPreview();
+
+        } else {
+          await api.templates.update(editId, {
+            name,
+            description: document.getElementById('t-desc').value,
+            category_id: document.getElementById('t-category').value || null,
+          });
+
+          const fields = parsedFields.map((f, i) => ({
+            id: fieldIds[f.field_name] || f.id,
+            label: document.getElementById(`label-${f.field_name}`)?.value || f.label,
+            required: document.getElementById(`req-${f.field_name}`)?.dataset.on === 'true' ? 1 : 0,
+            order_index: i,
+          }));
+          if (fields.length) await api.templates.saveFields(editId, fields);
+
+          toast('Template saved', 'success');
+        }
+      } catch (err) {
+        toast(err.message || 'Save failed', 'error');
+      } finally {
+        setBtnLoading('save-btn', false, editId ? 'Save Changes' : 'Upload & Save');
+      }
+    }
+
+    async function saveFieldsOnly() {
+      if (!templateId || !parsedFields.length) return;
+      setBtnLoading('save-fields-btn', true, 'Saving…');
+      try {
+        const fields = parsedFields.map((f, i) => ({
+          id: fieldIds[f.field_name] || f.id,
+          label: document.getElementById(`label-${f.field_name}`)?.value || f.label,
+          required: document.getElementById(`req-${f.field_name}`)?.dataset.on === 'true' ? 1 : 0,
+          order_index: i,
+        }));
+        await api.templates.saveFields(templateId, fields);
+        toast('Fields saved', 'success');
+      } catch (err) {
+        toast(err.message || 'Failed to save fields', 'error');
+      } finally {
+        setBtnLoading('save-fields-btn', false, 'Save Fields');
+      }
+    }
+
+    async function uploadScreenshotEdit(e) {
+      const file = e.target.files[0];
+      if (!file || !templateId) return;
+      const strip = document.getElementById('ss-upload-strip');
+      const label = document.getElementById('ss-strip-label');
+      label.innerHTML = '<span class="spin">↻</span> Uploading…';
+      strip.style.pointerEvents = 'none';
+      try {
+        const fd = new FormData();
+        fd.append('screenshot', file);
+        await api.templates.uploadScreenshot(templateId, fd);
+        strip.classList.add('has-file');
+        label.textContent = 'Replace screenshot';
+        toast('Screenshot updated — reloading preview', 'success');
+        loadPreview();
+      } catch (err) {
+        label.textContent = 'Upload screenshot';
+        toast(err.message || 'Screenshot upload failed', 'error');
+      } finally {
+        strip.style.pointerEvents = '';
+      }
+    }
+
+    function showFields(fields) {
+      document.getElementById('fields-card').style.display = 'block';
+      document.getElementById('field-count-badge').textContent = fields.length;
+      const imageFields = fields.filter(f => f.field_type === 'image');
+      if (imageFields.length) {
+        document.getElementById('canvas-card').style.display = 'block';
+        const sel = document.getElementById('canvas-field-select');
+        sel.innerHTML = '<option value="">Select image field...</option>' + imageFields.map(f => `<option value="${f.field_name}">${esc(f.label || f.field_name)}</option>`).join('');
+      }
+
+      const typeColors = { text:'badge-gray', date:'badge-blue', number:'badge-blue', image:'badge-yellow', textarea:'badge-gray', select:'badge-gray' };
+      document.getElementById('fields-list').innerHTML = fields.map(f => `
+        <div class="field-row">
+          <div>
+            <div class="field-name-tag">{${esc(f.field_name)}}</div>
+            <input class="input" type="text" id="label-${f.field_name}" value="${esc(f.label)}" placeholder="Label" style="margin-top:6px;font-size:13px;padding:6px 10px">
+          </div>
+          <span class="badge field-type-badge ${typeColors[f.field_type] || 'badge-gray'}">${f.field_type}</span>
+          <button class="req-toggle ${f.required?'on':'off'}" id="req-${f.field_name}" data-on="${!!f.required}" onclick="toggleReq('${f.field_name}', this)"></button>
+          <div style="font-size:11px;color:var(--gray-300);text-align:center">${f.field_type==='image'?'🖼️':''}</div>
+        </div>`).join('');
+    }
+
+    function toggleReq(name, btn) {
+      const isOn = btn.dataset.on === 'true';
+      btn.dataset.on = String(!isOn);
+      btn.className = `req-toggle ${!isOn?'on':'off'}`;
+    }
+
+    // ─── Preview + Canvas ─────────────────────────────────────
+    const A4_W_MM = 210, A4_H_MM = 297;
+    let canvasDrawing = false, startX, startY, rect = null;
+    let currentCanvasField = null;
+    let savedCoords = {};
+    let previewLoaded = false;
+    let textLayerVisible = true;
+
+    function initCanvas() {
+      const canvas = document.getElementById('coord-canvas');
+
+      canvas.addEventListener('mousedown', e => {
+        if (!previewLoaded || !currentCanvasField) return;
+        canvasDrawing = true;
+        const r = canvas.getBoundingClientRect();
+        startX = (e.clientX - r.left) * (canvas.width / r.width);
+        startY = (e.clientY - r.top)  * (canvas.height / r.height);
+        rect = null;
+      });
+
+      canvas.addEventListener('mousemove', e => {
+        if (!canvasDrawing) return;
+        const r = canvas.getBoundingClientRect();
+        const x = (e.clientX - r.left) * (canvas.width / r.width);
+        const y = (e.clientY - r.top)  * (canvas.height / r.height);
+        rect = { x: Math.min(startX, x), y: Math.min(startY, y), w: Math.abs(x - startX), h: Math.abs(y - startY) };
+        drawOverlay();
+      });
+
+      canvas.addEventListener('mouseup', () => {
+        canvasDrawing = false;
+        if (rect && rect.w > 5 && rect.h > 5) showRectInfo();
+      });
+
+      canvas.addEventListener('touchstart', e => {
+        e.preventDefault();
+        const t = e.touches[0];
+        canvas.dispatchEvent(new MouseEvent('mousedown', { clientX: t.clientX, clientY: t.clientY }));
+      }, { passive: false });
+
+      canvas.addEventListener('touchmove', e => {
+        e.preventDefault();
+        const t = e.touches[0];
+        canvas.dispatchEvent(new MouseEvent('mousemove', { clientX: t.clientX, clientY: t.clientY }));
+      }, { passive: false });
+
+      canvas.addEventListener('touchend', e => {
+        e.preventDefault();
+        const t = e.changedTouches[0];
+        canvas.dispatchEvent(new MouseEvent('mouseup', { clientX: t.clientX, clientY: t.clientY }));
+      }, { passive: false });
+    }
+
+    async function loadPreview() {
+      if (!templateId) return;
+      const iframe = document.getElementById('preview-iframe');
+      const loading = document.getElementById('preview-loading');
+
+      loading.style.display = 'flex';
+      loading.innerHTML = `<div style="text-align:center;color:var(--gray-400)">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="margin:0 auto 8px;display:block;animation:spin 1s linear infinite"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        <div style="font-size:12px">Loading preview…</div>
+      </div>`;
+      previewLoaded = false;
+
+      try {
+        const token = getToken();
+        const res = await fetch(api.templates.previewUrl(templateId), { headers: { Authorization: `Bearer ${token}` } });
+        if (!res.ok) throw new Error('Preview failed');
+
+        const html = await res.text();
+        iframe.srcdoc = html;
+
+        iframe.onload = () => {
+          const iframeDoc = iframe.contentDocument;
+          const pageEl = iframeDoc && iframeDoc.getElementById('page');
+          const h = pageEl ? pageEl.scrollHeight + 20 : 500;
+          iframe.style.height = h + 'px';
+          document.getElementById('canvas-wrap').style.minHeight = h + 'px';
+
+          const canvas = document.getElementById('coord-canvas');
+          canvas.width  = iframe.offsetWidth;
+          canvas.height = h;
+
+          // Show/hide text toggle depending on whether screenshot exists
+          const hasScreenshot = !!iframeDoc?.querySelector('.screenshot-layer[src]');
+          document.getElementById('toggle-text-btn').style.display = hasScreenshot ? 'flex' : 'none';
+
+          previewLoaded = true;
+          loading.style.display = 'none';
+          drawOverlay();
+        };
+      } catch (err) {
+        loading.innerHTML = `<div style="text-align:center;color:var(--red-400);font-size:12px;padding:24px">Preview unavailable<br><span style="color:var(--gray-400)">${err.message}</span></div>`;
+      }
+    }
+
+    function toggleTextLayer() {
+      textLayerVisible = !textLayerVisible;
+      const iframe = document.getElementById('preview-iframe');
+      try { iframe.contentWindow.setTextVisible(textLayerVisible); } catch {}
+      document.getElementById('toggle-text-label').textContent = textLayerVisible ? 'Hide text' : 'Show text';
+    }
+
+    function drawOverlay() {
+      const canvas = document.getElementById('coord-canvas');
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      Object.entries(savedCoords).forEach(([name, c]) => {
+        const px = mmToCanvas(c.x, 'x'), py = mmToCanvas(c.y, 'y');
+        const pw = mmToCanvas(c.w, 'x'), ph = mmToCanvas(c.h, 'y');
+        const isActive = name === currentCanvasField;
+
+        ctx.fillStyle = isActive ? 'rgba(26,95,212,0.18)' : 'rgba(26,95,212,0.08)';
+        ctx.fillRect(px, py, pw, ph);
+        ctx.strokeStyle = isActive ? '#1a5fd4' : '#93c5fd';
+        ctx.lineWidth = isActive ? 2.5 : 1.5;
+        ctx.strokeRect(px, py, pw, ph);
+
+        ctx.fillStyle = isActive ? '#1a5fd4' : '#60a5fa';
+        ctx.font = `bold ${Math.max(11, canvas.width * 0.028)}px sans-serif`;
+        ctx.fillText(name, px + 5, py + Math.max(16, canvas.width * 0.035));
+      });
+
+      if (rect) {
+        ctx.fillStyle = 'rgba(26,95,212,0.2)';
+        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+        ctx.strokeStyle = '#1a5fd4';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 3]);
+        ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+        ctx.setLineDash([]);
+      }
+    }
+
+    function mmToCanvas(mm, axis) {
+      const canvas = document.getElementById('coord-canvas');
+      return axis === 'x' ? (mm / A4_W_MM) * canvas.width : (mm / A4_H_MM) * canvas.height;
+    }
+
+    function canvasToMm(px, axis) {
+      const canvas = document.getElementById('coord-canvas');
+      return axis === 'x'
+        ? Math.round((px / canvas.width)  * A4_W_MM * 10) / 10
+        : Math.round((px / canvas.height) * A4_H_MM * 10) / 10;
+    }
+
+    function showRectInfo() {
+      if (!rect) return;
+      const xMm = canvasToMm(rect.x, 'x'), yMm = canvasToMm(rect.y, 'y');
+      const wMm = canvasToMm(rect.w, 'x'), hMm = canvasToMm(rect.h, 'y');
+      const info = document.getElementById('rect-info');
+      info.style.display = 'block';
+      info.innerHTML = `Position: <strong>${xMm} × ${yMm} mm</strong> &nbsp; Size: <strong>${wMm} × ${hMm} mm</strong>`;
+      document.getElementById('save-coord-btn').style.display = 'flex';
+    }
+
+    function onCanvasFieldChange() {
+      currentCanvasField = document.getElementById('canvas-field-select').value;
+      rect = null;
+      document.getElementById('rect-info').style.display = 'none';
+      document.getElementById('save-coord-btn').style.display = 'none';
+
+      if (currentCanvasField && savedCoords[currentCanvasField]) {
+        const c = savedCoords[currentCanvasField];
+        rect = { x: mmToCanvas(c.x,'x'), y: mmToCanvas(c.y,'y'), w: mmToCanvas(c.w,'x'), h: mmToCanvas(c.h,'y') };
+        showRectInfo();
+      }
+      drawOverlay();
+    }
+
+    async function saveCoords() {
+      if (!rect || !currentCanvasField || !templateId) { toast('Draw a rectangle first', 'error'); return; }
+      const fieldId = fieldIds[currentCanvasField];
+      if (!fieldId) { toast('Save the template first', 'error'); return; }
+
+      setBtnLoading('save-coord-btn', true, 'Saving…');
+      try {
+        const xMm = canvasToMm(rect.x, 'x'), yMm = canvasToMm(rect.y, 'y');
+        const wMm = canvasToMm(rect.w, 'x'), hMm = canvasToMm(rect.h, 'y');
+
+        await api.templates.saveCoords(templateId, { field_id: fieldId, page: 1, x: xMm, y: yMm, width: wMm, height: hMm });
+        savedCoords[currentCanvasField] = { x: xMm, y: yMm, w: wMm, h: hMm };
+        toast(`Position saved for "${currentCanvasField}"`, 'success');
+        drawOverlay();
+      } catch (err) {
+        toast(err.message || 'Failed to save position', 'error');
+      } finally {
+        setBtnLoading('save-coord-btn', false, 'Save Position');
+      }
+    }
+
+    function esc(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+    // Drag & drop for both zones
+    ['docx', 'ss'].forEach(type => {
+      const dz = document.getElementById(`drop-zone-${type}`);
+      if (!dz) return;
+      dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag-over'); });
+      dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+      dz.addEventListener('drop', e => {
+        e.preventDefault(); dz.classList.remove('drag-over');
+        const file = e.dataTransfer.files[0];
+        const inputId = type === 'docx' ? 'file-input' : 'screenshot-input';
+        if (file) {
+          const input = document.getElementById(inputId);
+          const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files;
+          onFileSelect({ target: { files: [file] } }, type);
+        }
+      });
+    });
+
+    init();
+  </script>
+</body>
+</html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Template Editor — DOCEASY</title>
+  <link rel="stylesheet" href="/assets/css/main.css">
+  <style>
     .editor-layout { display: grid; grid-template-columns: 1fr 360px; gap: 24px; align-items: start; }
     .editor-card { background: var(--white); border-radius: var(--radius-xl); padding: 28px 32px; border: 1px solid var(--gray-100); margin-bottom: 20px; }
     .editor-card-title { font-family: var(--font-display); font-size: 16px; font-weight: 800; color: var(--gray-800); margin-bottom: 20px; display: flex; align-items: center; gap: 8px; }
