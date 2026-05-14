@@ -95,25 +95,22 @@ router.get('/:id', auth, async (req, res) => {
       }
     }
 
-    // Build presigned URLs for any uploaded images
+    // Merge image preview URLs into data so the form shows existing uploads on reload.
+    // Images are stored in document_images (not document_data), so we generate
+    // short-lived presigned URLs and surface them as __img_url_<fieldName> keys.
+    const fieldDataObj = docData ? JSON.parse(docData.data) : {};
     const uploadedImages = await queryAll(
       'SELECT field_name, r2_key FROM document_images WHERE document_id = ?',
       [req.params.id]
     );
-    const imageUrls = {};
     for (const img of uploadedImages) {
-      try {
-        imageUrls[img.field_name] = await presignedUrl(img.r2_key, 3600);
-      } catch {
-        // R2 key missing — skip gracefully
-      }
+      fieldDataObj[`__img_url_${img.field_name}`] = await presignedUrl(img.r2_key, 3600);
     }
 
     res.json({
       document: doc,
-      data: docData ? JSON.parse(docData.data) : {},
+      data: fieldDataObj,
       fields,
-      imageUrls,
     });
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch document' });
