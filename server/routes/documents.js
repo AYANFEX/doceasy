@@ -4,7 +4,7 @@ const { v4: uuidv4 } = require('uuid');
 const path = require('path');
 const fs = require('fs');
 const { queryAll, queryOne, run } = require('../services/d1');
-const { upload: r2Upload, imageKey } = require('../services/r2');
+const { upload: r2Upload, imageKey, presignedUrl } = require('../services/r2');
 const { generateDocument, buildImageFields } = require('../services/generator');
 const { nextDocNumber } = require('../services/docNumber');
 const { log, Actions } = require('../services/activity');
@@ -95,10 +95,25 @@ router.get('/:id', auth, async (req, res) => {
       }
     }
 
+    // Build presigned URLs for any uploaded images
+    const uploadedImages = await queryAll(
+      'SELECT field_name, r2_key FROM document_images WHERE document_id = ?',
+      [req.params.id]
+    );
+    const imageUrls = {};
+    for (const img of uploadedImages) {
+      try {
+        imageUrls[img.field_name] = await presignedUrl(img.r2_key, 3600);
+      } catch {
+        // R2 key missing — skip gracefully
+      }
+    }
+
     res.json({
       document: doc,
       data: docData ? JSON.parse(docData.data) : {},
       fields,
+      imageUrls,
     });
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch document' });
