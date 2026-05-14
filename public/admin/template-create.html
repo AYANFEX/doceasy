@@ -50,7 +50,9 @@
     .req-toggle.off::after { left: 3px; }
 
     /* Canvas */
-    .canvas-wrap { position: relative; border: 1px solid var(--gray-200); border-radius: var(--radius-md); overflow: hidden; cursor: crosshair; background: #f0f0f0; touch-action: none; }
+    #canvas-card { position: sticky; top: 24px; }
+    .canvas-wrap { position: relative; border: 1px solid var(--gray-200); border-radius: var(--radius-md); overflow: hidden; cursor: crosshair; background: #fff; touch-action: none; }
+    #canvas-wrap img.ss-underlay { display: block; width: 100%; height: auto; object-fit: contain; user-select: none; pointer-events: none; }
     #coord-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; }
     .canvas-instructions { font-size: 13px; color: var(--gray-400); margin-bottom: 12px; line-height: 1.5; }
     .coord-field-select { margin-bottom: 12px; }
@@ -218,8 +220,7 @@
             </div>
 
             <!-- Preview + drawing canvas stacked -->
-            <div class="canvas-wrap" id="canvas-wrap" style="min-height:200px">
-              <iframe id="preview-iframe" style="display:block;width:100%;border:none;pointer-events:none" sandbox="allow-same-origin" title="Document preview"></iframe>
+            <div class="canvas-wrap" id="canvas-wrap">
               <div id="preview-loading" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:var(--gray-50)">
                 <div style="text-align:center;color:var(--gray-400)">
                   <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" style="margin:0 auto 8px;display:block;opacity:.4"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
@@ -566,15 +567,19 @@
 
     async function loadPreview() {
       if (!templateId) return;
-      const iframe = document.getElementById('preview-iframe');
       const loading = document.getElementById('preview-loading');
+      const wrap = document.getElementById('canvas-wrap');
+      const canvas = document.getElementById('coord-canvas');
 
       loading.style.display = 'flex';
       loading.innerHTML = `<div style="text-align:center;color:var(--gray-400)">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="margin:0 auto 8px;display:block;animation:spin 1s linear infinite"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-        <div style="font-size:12px">Loading preview…</div>
+        <div style="font-size:12px">Loading preview\u2026</div>
       </div>`;
       previewLoaded = false;
+
+      // Remove any previous underlay
+      wrap.querySelectorAll('img.ss-underlay, div.a4-blank').forEach(el => el.remove());
 
       try {
         const token = getToken();
@@ -582,55 +587,48 @@
         if (!res.ok) throw new Error('Preview failed');
 
         const html = await res.text();
-        iframe.srcdoc = html;
+        // Parse screenshot src from the returned HTML — no iframe needed
+        const match = html.match(/class=["'][^"']*screenshot-layer[^"']*["'][^>]*src=["']([^"']+)["']/);
+        const ssUrl = match ? match[1] : null;
 
-        iframe.onload = () => {
-          const iframeDoc = iframe.contentDocument;
-          const ssEl = iframeDoc?.querySelector('.screenshot-layer[src]');
-          const canvas = document.getElementById('coord-canvas');
-          const wrap = document.getElementById('canvas-wrap');
-          const canvasW = iframe.offsetWidth;
-
-          if (ssEl) {
-            // Size canvas from screenshot's natural dimensions
-            const img = new Image();
-            img.onload = () => {
-              const ratio = img.naturalHeight / img.naturalWidth;
-              const h = Math.round(canvasW * ratio);
-              iframe.style.height = h + 'px';
-              wrap.style.minHeight = h + 'px';
-              canvas.width  = canvasW;
-              canvas.height = h;
-              document.getElementById('toggle-text-btn').style.display = 'flex';
-              previewLoaded = true;
-              loading.style.display = 'none';
-              drawOverlay();
-            };
-            img.src = ssEl.getAttribute('src');
-          } else {
-            // No screenshot — blank A4
-            const h = Math.round(canvasW * (A4_H_MM / A4_W_MM));
-            iframe.style.height = h + 'px';
-            wrap.style.minHeight = h + 'px';
-            canvas.width  = canvasW;
-            canvas.height = h;
+        if (ssUrl) {
+          const img = new Image();
+          img.className = 'ss-underlay';
+          img.onload = () => {
+            wrap.insertBefore(img, wrap.firstChild);
+            canvas.width  = wrap.offsetWidth;
+            canvas.height = img.offsetHeight;
             document.getElementById('toggle-text-btn').style.display = 'none';
             previewLoaded = true;
             loading.style.display = 'none';
             drawOverlay();
-          }
-        };
+          };
+          img.onerror = () => { throw new Error('Screenshot failed to load'); };
+          img.src = ssUrl;
+        } else {
+          // No screenshot — render blank A4
+          const canvasW = wrap.offsetWidth;
+          const h = Math.round(canvasW * (A4_H_MM / A4_W_MM));
+          const blank = document.createElement('div');
+          blank.className = 'a4-blank';
+          blank.style.cssText = `width:100%;height:${h}px;background:#fff;`;
+          wrap.insertBefore(blank, wrap.firstChild);
+          canvas.width  = canvasW;
+          canvas.height = h;
+          document.getElementById('toggle-text-btn').style.display = 'none';
+          previewLoaded = true;
+          loading.style.display = 'none';
+          drawOverlay();
+        }
       } catch (err) {
         loading.innerHTML = `<div style="text-align:center;color:var(--red-400);font-size:12px;padding:24px">Preview unavailable<br><span style="color:var(--gray-400)">${err.message}</span></div>`;
       }
     }
 
     function toggleTextLayer() {
-      textLayerVisible = !textLayerVisible;
-      const iframe = document.getElementById('preview-iframe');
-      try { iframe.contentWindow.setTextVisible(textLayerVisible); } catch {}
-      document.getElementById('toggle-text-label').textContent = textLayerVisible ? 'Hide text' : 'Show text';
+      // Text layer removed with mammoth — no-op kept for safety
     }
+
 
     function drawOverlay() {
       const canvas = document.getElementById('coord-canvas');
