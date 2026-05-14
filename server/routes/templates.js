@@ -25,11 +25,10 @@ const upload = multer({
   storage: multerStorage,
   limits: { fileSize: 20 * 1024 * 1024 }, // 20MB
   fileFilter: (req, file, cb) => {
-    if (file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-      cb(null, true);
-    } else {
-      cb(new Error('Only .docx files allowed'));
-    }
+    const isDocx = file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const isImage = file.mimetype.startsWith('image/');
+    if (isDocx || isImage) cb(null, true);
+    else cb(new Error('Only .docx or image files allowed'));
   },
 });
 
@@ -100,29 +99,40 @@ router.get('/:id', auth, async (req, res) => {
 });
 
 // POST /api/templates/upload — admin only
-router.post('/upload', auth, adminOnly, upload.single('file'), async (req, res) => {
-  const tmpFile = req.file?.path;
+router.post('/upload', auth, adminOnly, upload.fields([{ name: 'file', maxCount: 1 }, { name: 'screenshot', maxCount: 1 }]), async (req, res) => {
+  const tmpFile = req.files?.file?.[0]?.path;
+  const tmpScreenshot = req.files?.screenshot?.[0]?.path;
   try {
-    if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+    if (!req.files?.file?.[0]) return res.status(400).json({ error: 'No .docx file uploaded' });
 
     const { name, description, category_id } = req.body;
     if (!name) return res.status(400).json({ error: 'Template name required' });
 
     const templateId = uuidv4();
-    const r2Key = templateKey(templateId, req.file.originalname);
+    const docxFile = req.files.file[0];
+    const r2Key = templateKey(templateId, docxFile.originalname);
 
-    // Read file and upload to R2
+    // Upload docx to R2
     const fileBuffer = fs.readFileSync(tmpFile);
-    await r2Upload(r2Key, fileBuffer, req.file.mimetype);
+    await r2Upload(r2Key, fileBuffer, docxFile.mimetype);
+
+    // Upload screenshot to R2 if provided
+    let screenshotKey = null;
+    if (tmpScreenshot) {
+      const ssFile = req.files.screenshot[0];
+      screenshotKey = `screenshots/${templateId}-${ssFile.originalname}`;
+      const ssBuffer = fs.readFileSync(tmpScreenshot);
+      await r2Upload(screenshotKey, ssBuffer, ssFile.mimetype);
+    }
 
     // Parse tags
     const parsedFields = parseTemplate(fileBuffer);
 
     // Save template
     await run(
-      `INSERT INTO templates (id, name, description, category_id, r2_key, created_by)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [templateId, name, description || null, category_id || null, r2Key, req.user.id]
+      `INSERT INTO templates (id, name, description, category_id, r2_key, screenshot_key, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [templateId, name, description || null, category_id || null, r2Key, screenshotKey, req.user.id]
     );
 
     // Save fields
@@ -142,12 +152,14 @@ router.post('/upload', auth, adminOnly, upload.single('file'), async (req, res) 
       message: 'Template uploaded',
       id: templateId,
       fields: parsedFields,
+      has_screenshot: !!screenshotKey,
     });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message || 'Upload failed' });
   } finally {
     if (tmpFile && fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    if (tmpScreenshot && fs.existsSync(tmpScreenshot)) fs.unlinkSync(tmpScreenshot);
   }
 });
 
@@ -230,8 +242,33 @@ router.post('/:id/image-coords', auth, adminOnly, async (req, res) => {
   }
 });
 
-// GET /api/templates/:id/preview — convert docx → HTML via mammoth, served as a full HTML page
-// Frontend renders this in an iframe as the drawing surface
+// POST /api/templates/:id/screenshot — upload/replace screenshot in edit mode
+router.post('/:id/screenshot', auth, adminOnly, upload.single('screenshot'), async (req, res) => {
+  const tmpFile = req.file?.path;
+  try {
+    if (!req.file) return res.status(400).json({ error: 'No image uploaded' });
+    const template = await queryOne('SELECT * FROM templates WHERE id = ? AND is_active = 1', [req.params.id]);
+    if (!template) return res.status(404).json({ error: 'Template not found' });
+
+    // Remove old screenshot from R2 if exists
+    if (template.screenshot_key) {
+      try { await r2Remove(template.screenshot_key); } catch {}
+    }
+
+    const screenshotKey = `screenshots/${req.params.id}-${req.file.originalname}`;
+    const ssBuffer = fs.readFileSync(tmpFile);
+    await r2Upload(screenshotKey, ssBuffer, req.file.mimetype);
+    await run(`UPDATE templates SET screenshot_key = ?, updated_at = datetime('now') WHERE id = ?`, [screenshotKey, req.params.id]);
+
+    res.json({ message: 'Screenshot updated', has_screenshot: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Screenshot upload failed' });
+  } finally {
+    if (tmpFile && fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+  }
+});
+
+// GET /api/templates/:id/preview — screenshot underlay + mammoth text overlay as HTML page
 router.get('/:id/preview', auth, adminOnly, async (req, res) => {
   try {
     const template = await queryOne('SELECT * FROM templates WHERE id = ? AND is_active = 1', [req.params.id]);
@@ -239,52 +276,72 @@ router.get('/:id/preview', auth, adminOnly, async (req, res) => {
 
     const mammoth = require('mammoth');
     const docxBuf = await r2Download(template.r2_key);
+    const { value: bodyHtml } = await mammoth.convertToHtml({ buffer: docxBuf });
 
-    const { value: bodyHtml } = await mammoth.convertToHtml({ buffer: docxBuf }, {
-      styleMap: [
-        "p[style-name='Heading 1'] => h1:fresh",
-        "p[style-name='Heading 2'] => h2:fresh",
-        "table => table",
-      ]
-    });
+    // Build screenshot underlay if available
+    let screenshotDataUrl = '';
+    if (template.screenshot_key) {
+      try {
+        const ssBuf = await r2Download(template.screenshot_key);
+        const b64 = ssBuf.toString('base64');
+        // Detect mime from key extension
+        const ext = template.screenshot_key.split('.').pop().toLowerCase();
+        const mime = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
+        screenshotDataUrl = `data:${mime};base64,${b64}`;
+      } catch {}
+    }
 
-    // Wrap in a styled A4-like page so it looks like a document
     const html = `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    background: #f0f0f0;
-    padding: 20px;
-    font-family: 'Times New Roman', Times, serif;
-    font-size: 12pt;
-    line-height: 1.5;
-  }
+  html, body { width: 100%; height: 100%; }
+  body { background: #f0f0f0; font-family: 'Times New Roman', Times, serif; font-size: 12pt; line-height: 1.5; }
   .page {
-    background: #fff;
-    width: 210mm;
-    min-height: 297mm;
+    position: relative;
+    width: 210mm; min-height: 297mm;
     margin: 0 auto;
-    padding: 20mm 20mm 20mm 20mm;
+    background: #fff;
     box-shadow: 0 2px 8px rgba(0,0,0,0.15);
   }
+  .screenshot-layer {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: fill;
+    display: ${screenshotDataUrl ? 'block' : 'none'};
+  }
+  .text-layer {
+    position: relative;
+    padding: 20mm;
+    opacity: 0.28;
+    mix-blend-mode: multiply;
+  }
+  .text-layer.hidden { opacity: 0; }
   h1 { font-size: 18pt; margin-bottom: 8pt; }
   h2 { font-size: 14pt; margin-bottom: 6pt; }
   p  { margin-bottom: 6pt; }
   table { border-collapse: collapse; width: 100%; margin-bottom: 8pt; }
   td, th { border: 1px solid #ccc; padding: 4pt 6pt; }
-  img { max-width: 100%; }
 </style>
 </head>
 <body>
-  <div class="page" id="page">${bodyHtml}</div>
+<div class="page" id="page">
+  ${screenshotDataUrl ? `<img class="screenshot-layer" src="${screenshotDataUrl}" alt="">` : ''}
+  <div class="text-layer" id="text-layer">${bodyHtml}</div>
+</div>
+<script>
+  // Expose toggle to parent
+  window.setTextVisible = (v) => {
+    document.getElementById('text-layer').classList.toggle('hidden', !v);
+  };
+</script>
 </body>
 </html>`;
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Cache-Control', 'private, max-age=60');
     res.send(html);
   } catch (err) {
     console.error('Preview error:', err);
