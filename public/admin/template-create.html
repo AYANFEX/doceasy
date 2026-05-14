@@ -586,22 +586,39 @@
 
         iframe.onload = () => {
           const iframeDoc = iframe.contentDocument;
-          const pageEl = iframeDoc && iframeDoc.getElementById('page');
-          const h = pageEl ? pageEl.scrollHeight + 20 : 500;
-          iframe.style.height = h + 'px';
-          document.getElementById('canvas-wrap').style.minHeight = h + 'px';
-
+          const ssEl = iframeDoc?.querySelector('.screenshot-layer[src]');
           const canvas = document.getElementById('coord-canvas');
-          canvas.width  = iframe.offsetWidth;
-          canvas.height = h;
+          const wrap = document.getElementById('canvas-wrap');
+          const canvasW = iframe.offsetWidth;
 
-          // Show/hide text toggle depending on whether screenshot exists
-          const hasScreenshot = !!iframeDoc?.querySelector('.screenshot-layer[src]');
-          document.getElementById('toggle-text-btn').style.display = hasScreenshot ? 'flex' : 'none';
-
-          previewLoaded = true;
-          loading.style.display = 'none';
-          drawOverlay();
+          if (ssEl) {
+            // Size canvas from screenshot's natural dimensions
+            const img = new Image();
+            img.onload = () => {
+              const ratio = img.naturalHeight / img.naturalWidth;
+              const h = Math.round(canvasW * ratio);
+              iframe.style.height = h + 'px';
+              wrap.style.minHeight = h + 'px';
+              canvas.width  = canvasW;
+              canvas.height = h;
+              document.getElementById('toggle-text-btn').style.display = 'flex';
+              previewLoaded = true;
+              loading.style.display = 'none';
+              drawOverlay();
+            };
+            img.src = ssEl.getAttribute('src');
+          } else {
+            // No screenshot — blank A4
+            const h = Math.round(canvasW * (A4_H_MM / A4_W_MM));
+            iframe.style.height = h + 'px';
+            wrap.style.minHeight = h + 'px';
+            canvas.width  = canvasW;
+            canvas.height = h;
+            document.getElementById('toggle-text-btn').style.display = 'none';
+            previewLoaded = true;
+            loading.style.display = 'none';
+            drawOverlay();
+          }
         };
       } catch (err) {
         loading.innerHTML = `<div style="text-align:center;color:var(--red-400);font-size:12px;padding:24px">Preview unavailable<br><span style="color:var(--gray-400)">${err.message}</span></div>`;
