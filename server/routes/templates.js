@@ -3,8 +3,6 @@ const multer = require('multer');
 const { v4: uuidv4 } = require('uuid');
 const path = require('path');
 const fs = require('fs');
-const os = require('os');
-const { execFile } = require('child_process');
 const { queryAll, queryOne, run, batch } = require('../services/d1');
 const { upload: r2Upload, remove: r2Remove, templateKey, download: r2Download } = require('../services/r2');
 const { parseTemplate } = require('../services/parser');
@@ -232,57 +230,65 @@ router.post('/:id/image-coords', auth, adminOnly, async (req, res) => {
   }
 });
 
-// GET /api/templates/:id/preview-page?page=1 — render a page of the template as PNG
-// Uses LibreOffice to convert docx → PDF, then sharp to extract a page as PNG
-router.get('/:id/preview-page', auth, adminOnly, async (req, res) => {
-  const page = Math.max(1, parseInt(req.query.page) || 1);
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'doceasy-preview-'));
-
+// GET /api/templates/:id/preview — convert docx → HTML via mammoth, served as a full HTML page
+// Frontend renders this in an iframe as the drawing surface
+router.get('/:id/preview', auth, adminOnly, async (req, res) => {
   try {
     const template = await queryOne('SELECT * FROM templates WHERE id = ? AND is_active = 1', [req.params.id]);
     if (!template) return res.status(404).json({ error: 'Template not found' });
 
-    // Download docx from R2
+    const mammoth = require('mammoth');
     const docxBuf = await r2Download(template.r2_key);
-    const docxPath = path.join(tmpDir, 'template.docx');
-    fs.writeFileSync(docxPath, docxBuf);
 
-    // Convert docx → PNG pages via LibreOffice
-    // --headless --convert-to png outputs one PNG per page: template1.png, template2.png ...
-    await new Promise((resolve, reject) => {
-      execFile('libreoffice', [
-        '--headless',
-        '--convert-to', 'png',
-        '--outdir', tmpDir,
-        docxPath,
-      ], { timeout: 30000 }, (err, stdout, stderr) => {
-        if (err) return reject(new Error(`LibreOffice failed: ${stderr || err.message}`));
-        resolve();
-      });
+    const { value: bodyHtml } = await mammoth.convertToHtml({ buffer: docxBuf }, {
+      styleMap: [
+        "p[style-name='Heading 1'] => h1:fresh",
+        "p[style-name='Heading 2'] => h2:fresh",
+        "table => table",
+      ]
     });
 
-    // LibreOffice names output: template.png (single page) or template1.png, template2.png ...
-    // Find the right page file
-    const files = fs.readdirSync(tmpDir).filter(f => f.endsWith('.png'));
-    files.sort();
+    // Wrap in a styled A4-like page so it looks like a document
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #f0f0f0;
+    padding: 20px;
+    font-family: 'Times New Roman', Times, serif;
+    font-size: 12pt;
+    line-height: 1.5;
+  }
+  .page {
+    background: #fff;
+    width: 210mm;
+    min-height: 297mm;
+    margin: 0 auto;
+    padding: 20mm 20mm 20mm 20mm;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+  }
+  h1 { font-size: 18pt; margin-bottom: 8pt; }
+  h2 { font-size: 14pt; margin-bottom: 6pt; }
+  p  { margin-bottom: 6pt; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 8pt; }
+  td, th { border: 1px solid #ccc; padding: 4pt 6pt; }
+  img { max-width: 100%; }
+</style>
+</head>
+<body>
+  <div class="page" id="page">${bodyHtml}</div>
+</body>
+</html>`;
 
-    // Page index into sorted list
-    const pageFile = files[page - 1] || files[0];
-    if (!pageFile) return res.status(404).json({ error: 'No preview generated' });
-
-    const imgBuf = fs.readFileSync(path.join(tmpDir, pageFile));
-
-    // Also return total page count in header
-    res.setHeader('X-Page-Count', files.length);
-    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'private, max-age=300');
-    res.send(imgBuf);
+    res.send(html);
   } catch (err) {
     console.error('Preview error:', err);
     res.status(500).json({ error: err.message || 'Preview failed' });
-  } finally {
-    // Clean up tmp dir
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
   }
 });
 
