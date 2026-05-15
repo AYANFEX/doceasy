@@ -101,22 +101,34 @@ async function injectImage(zip, imgField) {
     </wp:inline>
   </w:drawing>`;
 
-  // Find the paragraph containing our sentinel and replace it
-  const docPath = 'word/document.xml';
-  let docXml = zip.file(docPath).asText();
-
+  // Find the exact paragraph containing our sentinel and replace ONLY that one.
+  // Split on </w:p> boundaries — never match across multiple paragraphs.
+  const docPath  = 'word/document.xml';
+  const docXml   = zip.file(docPath).asText();
   const sentinel = `\uE000IMG_${field_name}\uE001`;
-  const escapedSentinel = sentinel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const paraRegex = new RegExp(`<w:p[ >][\\s\\S]*?${escapedSentinel}[\\s\\S]*?</w:p>`, 'g');
+
+  const parts = docXml.split('</w:p>');
+  let found = false;
 
   const replacementPara = `<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:r>${drawingXml}</w:r></w:p>`;
-  const newDocXml = docXml.replace(paraRegex, replacementPara);
 
-  if (newDocXml === docXml) {
+  const newParts = parts.map((part) => {
+    if (!found && part.includes(sentinel)) {
+      found = true;
+      // Walk back to the opening <w:p of this paragraph
+      const paraStart = part.lastIndexOf('<w:p');
+      if (paraStart === -1) return part + '</w:p>';
+      const before = part.slice(0, paraStart);
+      return before + replacementPara;
+    }
+    return part === '' ? '' : part + '</w:p>';
+  });
+
+  if (!found) {
     console.warn(`Sentinel not found in document XML for field: ${field_name}`);
   }
 
-  zip.file(docPath, newDocXml);
+  zip.file(docPath, newParts.join(''));
 }
 
 async function buildImageFields(templateId, documentId) {
