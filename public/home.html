@@ -6,155 +6,298 @@
   <title>Home — DOCEASY</title>
   <link rel="stylesheet" href="/assets/css/main.css">
   <style>
-    .greeting-banner {
-      background: linear-gradient(135deg, var(--blue-800) 0%, var(--blue-600) 100%);
-      border-radius: var(--radius-xl); padding: 36px 40px;
-      margin-bottom: 32px; position: relative; overflow: hidden;
-    }
-    .greeting-banner::before {
-      content: ''; position: absolute; top: -60px; right: -40px;
-      width: 280px; height: 280px; background: rgba(255,255,255,.06);
-      border-radius: 50%;
-    }
-    .greeting-banner::after {
-      content: ''; position: absolute; bottom: -80px; right: 80px;
-      width: 200px; height: 200px; background: rgba(255,255,255,.04);
-      border-radius: 50%;
-    }
-    .greeting-time { font-size: 13px; color: rgba(255,255,255,.5); margin-bottom: 6px; font-weight: 500; }
-    .greeting-text { font-family: var(--font-display); font-size: 26px; font-weight: 800; color: white; margin-bottom: 4px; }
-    .greeting-sub { font-size: 14px; color: rgba(255,255,255,.55); }
-    .greeting-actions { display: flex; gap: 10px; margin-top: 24px; position: relative; z-index: 1; }
-    .btn-white { background: white; color: var(--blue-700); font-weight: 700; padding: 10px 20px; border-radius: var(--radius-md); font-size: 14px; display: inline-flex; align-items: center; gap: 8px; transition: all var(--transition); cursor: pointer; border: none; font-family: var(--font-body); }
-    .btn-white:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0,0,0,.2); }
-    .btn-white-outline { background: rgba(255,255,255,.12); color: white; border: 1.5px solid rgba(255,255,255,.25); font-weight: 600; padding: 10px 20px; border-radius: var(--radius-md); font-size: 14px; display: inline-flex; align-items: center; gap: 8px; transition: all var(--transition); cursor: pointer; font-family: var(--font-body); }
-    .btn-white-outline:hover { background: rgba(255,255,255,.2); }
+    body { background: var(--gray-50); }
 
-    /* Template grid */
-    .section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-    .section-title { font-family: var(--font-display); font-size: 17px; font-weight: 800; color: var(--gray-900); }
-    .section-link { font-size: 13px; color: var(--blue-500); font-weight: 600; display: flex; align-items: center; gap: 4px; }
-    .section-link:hover { color: var(--blue-600); }
+    /* ── Top bar ─────────────────────────────────────────────── */
+    .top-bar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+      height: 56px; background: var(--white);
+      border-bottom: 1px solid var(--gray-100);
+      display: flex; align-items: center; padding: 0 16px; gap: 10px;
+    }
+    .top-bar-brand { flex: 1; min-width: 0; }
+    .top-bar-logo { font-family: var(--font-display); font-size: 17px; font-weight: 800; color: var(--gray-900); line-height: 1; }
+    .top-bar-sub { font-size: 10px; color: var(--gray-400); font-weight: 500; letter-spacing: .04em; text-transform: lowercase; }
+    .hamburger-btn {
+      width: 38px; height: 38px; border-radius: 10px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--gray-600); transition: background var(--transition);
+      position: relative;
+    }
+    .hamburger-btn:active { background: var(--gray-100); }
 
-    .templates-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-      gap: 14px; margin-bottom: 36px;
+    /* ── Hamburger drawer ────────────────────────────────────── */
+    .hamburger-overlay {
+      position: fixed; inset: 0; z-index: 200;
+      background: rgba(15,23,42,.4); backdrop-filter: blur(2px);
+      opacity: 0; pointer-events: none; transition: opacity .2s;
+    }
+    .hamburger-overlay.open { opacity: 1; pointer-events: all; }
+    .hamburger-drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; z-index: 201;
+      width: 260px; background: var(--white);
+      box-shadow: -8px 0 32px rgba(0,0,0,.12);
+      transform: translateX(100%); transition: transform .25s cubic-bezier(.4,0,.2,1);
+      display: flex; flex-direction: column;
+    }
+    .hamburger-overlay.open .hamburger-drawer { transform: translateX(0); }
+    .drawer-head {
+      padding: 20px 20px 16px;
+      border-bottom: 1px solid var(--gray-100);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .drawer-title { font-family: var(--font-display); font-size: 15px; font-weight: 800; color: var(--gray-900); }
+    .drawer-close {
+      width: 32px; height: 32px; border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--gray-400); transition: background var(--transition);
+    }
+    .drawer-close:active { background: var(--gray-100); }
+    .drawer-links { padding: 12px 12px; display: flex; flex-direction: column; gap: 2px; flex: 1; overflow-y: auto; }
+    .drawer-link {
+      display: flex; align-items: center; gap: 12px;
+      padding: 12px 12px; border-radius: 10px;
+      font-size: 14px; font-weight: 600; color: var(--gray-700);
+      text-decoration: none; transition: background var(--transition);
+    }
+    .drawer-link:active { background: var(--blue-50); color: var(--blue-600); }
+    .drawer-link svg { width: 18px; height: 18px; flex-shrink: 0; color: var(--gray-400); }
+    .drawer-link:active svg { color: var(--blue-500); }
+    .drawer-empty { padding: 20px; text-align: center; color: var(--gray-400); font-size: 13px; }
+
+    /* ── Search bar ──────────────────────────────────────────── */
+    .search-bar-wrap {
+      padding: 10px 16px 0;
+      position: sticky; top: 56px; z-index: 50;
+      background: var(--gray-50);
+    }
+    .search-bar {
+      display: flex; align-items: center; gap: 10px;
+      background: var(--white); border: 1.5px solid var(--gray-200);
+      border-radius: 12px; padding: 10px 14px;
+      transition: border-color var(--transition);
+    }
+    .search-bar:focus-within { border-color: var(--blue-400); }
+    .search-bar svg { width: 16px; height: 16px; color: var(--gray-400); flex-shrink: 0; }
+    .search-bar input {
+      flex: 1; border: none; outline: none; background: none;
+      font-size: 14px; color: var(--gray-800); font-family: var(--font-body);
+    }
+    .search-bar input::placeholder { color: var(--gray-400); }
+
+    /* ── Page content ────────────────────────────────────────── */
+    .page-wrap {
+      padding-top: calc(56px + 10px);
+      padding-bottom: 80px;
+    }
+
+    /* ── Greeting ────────────────────────────────────────────── */
+    .greeting-section { padding: 16px 16px 0; }
+    .greeting-date { font-size: 12px; color: var(--gray-400); font-weight: 500; margin-bottom: 3px; }
+    .greeting-text { font-family: var(--font-display); font-size: 22px; font-weight: 800; color: var(--gray-900); }
+    .greeting-sub { font-size: 13px; color: var(--gray-400); margin-top: 2px; }
+
+    /* ── Section ─────────────────────────────────────────────── */
+    .section { padding: 20px 16px 0; }
+    .section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .section-title { font-family: var(--font-display); font-size: 16px; font-weight: 800; color: var(--gray-900); }
+    .section-link { font-size: 13px; color: var(--blue-500); font-weight: 600; }
+
+    /* ── Category chips ──────────────────────────────────────── */
+    .cat-scroll { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 12px; scrollbar-width: none; }
+    .cat-scroll::-webkit-scrollbar { display: none; }
+    .cat-chip {
+      padding: 6px 14px; border-radius: 100px; font-size: 12px; font-weight: 700;
+      border: 1.5px solid var(--gray-200); background: var(--white); color: var(--gray-500);
+      cursor: pointer; white-space: nowrap; flex-shrink: 0; transition: all var(--transition);
+      font-family: var(--font-body);
+    }
+    .cat-chip.active { background: var(--blue-500); border-color: var(--blue-500); color: white; }
+
+    /* ── Template 2x2 grid ───────────────────────────────────── */
+    .template-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
     }
     .template-card {
-      background: var(--white); border-radius: var(--radius-lg);
-      padding: 22px; border: 1.5px solid var(--gray-100);
-      transition: all var(--transition); cursor: pointer; position: relative;
+      background: var(--white); border-radius: 16px;
+      border: 1.5px solid var(--gray-100);
+      overflow: hidden; cursor: pointer;
+      transition: all var(--transition);
+      display: flex; flex-direction: column;
     }
-    .template-card:hover { border-color: var(--blue-200); box-shadow: var(--shadow-md); transform: translateY(-2px); }
-    .template-cat-bar {
-      height: 3px; border-radius: 100px; margin-bottom: 16px; width: 40px;
+    .template-card:active { transform: scale(.98); border-color: var(--blue-200); }
+    .template-ss {
+      width: 100%; aspect-ratio: 4/3; object-fit: cover; object-position: top;
+      background: var(--gray-100); display: block;
     }
-    .template-name { font-family: var(--font-display); font-weight: 700; font-size: 15px; color: var(--gray-900); margin-bottom: 6px; }
-    .template-desc { font-size: 13px; color: var(--gray-400); line-height: 1.5; margin-bottom: 14px; }
-    .template-meta { display: flex; align-items: center; justify-content: space-between; }
-    .template-fields { font-size: 12px; color: var(--gray-400); font-weight: 500; }
-    .template-use-btn {
-      background: var(--blue-500); color: white; padding: 6px 14px;
-      border-radius: var(--radius-sm); font-size: 12px; font-weight: 700;
-      border: none; cursor: pointer; transition: all var(--transition); font-family: var(--font-body);
+    .template-ss-placeholder {
+      width: 100%; aspect-ratio: 4/3;
+      background: linear-gradient(135deg, var(--blue-50), var(--gray-100));
+      display: flex; align-items: center; justify-content: center;
     }
-    .template-use-btn:hover { background: var(--blue-600); }
+    .template-ss-placeholder svg { width: 28px; height: 28px; color: var(--gray-300); }
+    .template-card-body { padding: 10px; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+    .template-card-name { font-family: var(--font-display); font-size: 13px; font-weight: 800; color: var(--gray-900); line-height: 1.2; }
+    .template-card-meta { display: flex; align-items: center; justify-content: space-between; }
+    .template-card-fields { font-size: 11px; color: var(--gray-400); font-weight: 500; }
+    .template-card-cat {
+      font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 100px;
+      background: var(--blue-50); color: var(--blue-600);
+    }
+    .template-card-btn {
+      margin: 0 10px 10px; padding: 8px; border-radius: 8px;
+      background: var(--blue-500); color: white;
+      font-size: 12px; font-weight: 700; font-family: var(--font-body);
+      border: none; cursor: pointer; text-align: center;
+      transition: background var(--transition);
+    }
+    .template-card-btn:active { background: var(--blue-600); }
 
-    /* Recent docs */
-    .recent-list { display: flex; flex-direction: column; gap: 8px; }
-    .doc-row {
-      background: var(--white); border-radius: var(--radius-md);
-      padding: 16px 20px; border: 1px solid var(--gray-100);
-      display: flex; align-items: center; gap: 16px;
-      transition: all var(--transition); cursor: pointer;
-    }
-    .doc-row:hover { border-color: var(--blue-100); background: var(--blue-50); }
-    .doc-row-icon {
-      width: 38px; height: 38px; border-radius: var(--radius-sm);
-      background: var(--blue-50); display: flex; align-items: center; justify-content: center;
-      flex-shrink: 0;
-    }
-    .doc-row-icon svg { width: 18px; height: 18px; color: var(--blue-500); }
-    .doc-row-main { flex: 1; min-width: 0; }
-    .doc-row-name { font-weight: 600; font-size: 14px; color: var(--gray-800); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .doc-row-sub { font-size: 12px; color: var(--gray-400); margin-top: 2px; }
-    .doc-row-right { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-    .doc-row-number { font-family: 'SF Mono', monospace; font-size: 12px; color: var(--blue-500); font-weight: 600; }
-
-    /* Category filter */
-    .cat-filters { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-    .cat-chip {
-      padding: 6px 14px; border-radius: 100px; font-size: 13px; font-weight: 600;
-      border: 1.5px solid var(--gray-200); background: var(--white); color: var(--gray-600);
+    /* ── Recent docs 2x2 ─────────────────────────────────────── */
+    .doc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .doc-card {
+      background: var(--white); border-radius: 16px;
+      border: 1.5px solid var(--gray-100); padding: 12px;
       cursor: pointer; transition: all var(--transition);
+      display: flex; flex-direction: column; gap: 8px;
     }
-    .cat-chip:hover { border-color: var(--blue-300); color: var(--blue-600); }
-    .cat-chip.active { background: var(--blue-500); border-color: var(--blue-500); color: white; }
+    .doc-card:active { transform: scale(.98); border-color: var(--blue-200); }
+    .doc-card-ss {
+      width: 100%; aspect-ratio: 4/3; object-fit: cover; object-position: top;
+      border-radius: 8px; background: var(--gray-100); display: block;
+    }
+    .doc-card-ss-placeholder {
+      width: 100%; aspect-ratio: 4/3; border-radius: 8px;
+      background: linear-gradient(135deg, var(--blue-50), var(--gray-100));
+      display: flex; align-items: center; justify-content: center;
+    }
+    .doc-card-ss-placeholder svg { width: 24px; height: 24px; color: var(--gray-300); }
+    .doc-card-name { font-family: var(--font-display); font-size: 13px; font-weight: 800; color: var(--gray-900); line-height: 1.2; }
+    .doc-card-number { font-family: 'SF Mono', monospace; font-size: 10px; color: var(--blue-500); font-weight: 700; }
+    .doc-card-foot { display: flex; align-items: center; justify-content: space-between; }
+    .doc-card-date { font-size: 10px; color: var(--gray-400); }
+
+    /* ── Bottom nav ──────────────────────────────────────────── */
+    .bottom-nav {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 100;
+      height: 60px; background: var(--white);
+      border-top: 1px solid var(--gray-100);
+      display: flex; align-items: stretch;
+    }
+    .bottom-nav-item {
+      flex: 1; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 3px;
+      font-size: 10px; font-weight: 600; color: var(--gray-400);
+      text-decoration: none; transition: color var(--transition);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .bottom-nav-item svg { width: 22px; height: 22px; }
+    .bottom-nav-item.active { color: var(--blue-500); }
+
+    @media (min-width: 768px) {
+      .page-wrap { max-width: 680px; margin: 0 auto; }
+      .top-bar { padding: 0 32px; }
+      .bottom-nav { padding: 0 max(0px, calc(50% - 340px)); }
+    }
   </style>
 </head>
 <body>
-  <div class="app-layout">
-    <div id="sidebar-container"></div>
 
-    <main class="main-content">
-      <!-- Greeting banner -->
-      <div class="greeting-banner">
-        <div class="greeting-time" id="greeting-time"></div>
-        <div class="greeting-text" id="greeting-text">Welcome back</div>
-        <div class="greeting-sub">What would you like to create today?</div>
-        <div class="greeting-actions">
-          <button class="btn-white" onclick="window.location.href='/desk.html'">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
-            My Documents
-          </button>
-          <button class="btn-white-outline" id="admin-btn" style="display:none" onclick="window.location.href='/admin/'">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-            Admin Panel
-          </button>
-        </div>
-      </div>
+  <!-- Top bar -->
+  <header class="top-bar">
+    <div class="top-bar-brand">
+      <div class="top-bar-logo">DOCEASY</div>
+      <div class="top-bar-sub">↓ for abikaz</div>
+    </div>
+    <button class="hamburger-btn" onclick="openDrawer()">
+      <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+  </header>
 
-      <!-- Stats row (admin only) -->
-      <div class="stats-row admin-only" id="stats-row" style="display:none"></div>
-
-      <!-- Templates -->
-      <div class="section-header">
-        <div class="section-title">Templates</div>
-        <a href="/admin/templates.html" class="section-link admin-only" style="display:none">
-          Manage templates
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
-        </a>
+  <!-- Hamburger drawer -->
+  <div class="hamburger-overlay" id="hamburger-overlay" onclick="closeDrawer()">
+    <div class="hamburger-drawer" onclick="event.stopPropagation()">
+      <div class="drawer-head">
+        <div class="drawer-title">Quick Links</div>
+        <button class="drawer-close" onclick="closeDrawer()">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
       </div>
-
-      <div class="cat-filters" id="cat-filters">
-        <div class="cat-chip active" data-cat="">All</div>
+      <div class="drawer-links" id="drawer-links">
+        <div class="drawer-empty">No quick links yet</div>
       </div>
-
-      <div class="templates-grid" id="templates-grid">
-        <div class="skeleton" style="height:140px;border-radius:var(--radius-lg)"></div>
-        <div class="skeleton" style="height:140px;border-radius:var(--radius-lg)"></div>
-        <div class="skeleton" style="height:140px;border-radius:var(--radius-lg)"></div>
-      </div>
-
-      <!-- Recent documents -->
-      <div class="section-header">
-        <div class="section-title">Recent Documents</div>
-        <a href="/desk.html" class="section-link">
-          View all
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
-        </a>
-      </div>
-      <div class="recent-list" id="recent-list">
-        <div class="skeleton" style="height:70px;border-radius:var(--radius-md)"></div>
-        <div class="skeleton" style="height:70px;border-radius:var(--radius-md)"></div>
-        <div class="skeleton" style="height:70px;border-radius:var(--radius-md)"></div>
-      </div>
-    </main>
+    </div>
   </div>
 
-  <!-- New Document Modal -->
+  <div class="page-wrap">
+
+    <!-- Search -->
+    <div class="search-bar-wrap">
+      <div class="search-bar">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+        <input type="text" id="search-input" placeholder="Search templates..." oninput="filterTemplates(this.value)">
+      </div>
+    </div>
+
+    <!-- Greeting -->
+    <div class="greeting-section">
+      <div class="greeting-date" id="greeting-date"></div>
+      <div class="greeting-text" id="greeting-text">Welcome back</div>
+      <div class="greeting-sub">What would you like to create today?</div>
+    </div>
+
+    <!-- Templates -->
+    <div class="section">
+      <div class="section-header">
+        <div class="section-title">Templates</div>
+        <a href="/templates.html" class="section-link">View all →</a>
+      </div>
+      <div class="cat-scroll" id="cat-filters"></div>
+      <div class="template-grid" id="templates-grid">
+        <div class="skeleton" style="height:200px;border-radius:16px"></div>
+        <div class="skeleton" style="height:200px;border-radius:16px"></div>
+        <div class="skeleton" style="height:200px;border-radius:16px"></div>
+        <div class="skeleton" style="height:200px;border-radius:16px"></div>
+      </div>
+    </div>
+
+    <!-- Recent docs -->
+    <div class="section" style="padding-bottom: 16px;">
+      <div class="section-header">
+        <div class="section-title">Recent Documents</div>
+        <a href="/desk.html" class="section-link">View all →</a>
+      </div>
+      <div class="doc-grid" id="recent-grid">
+        <div class="skeleton" style="height:180px;border-radius:16px"></div>
+        <div class="skeleton" style="height:180px;border-radius:16px"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Bottom nav -->
+  <nav class="bottom-nav">
+    <a href="/home.html" class="bottom-nav-item active">
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+      Home
+    </a>
+    <a href="/templates.html" class="bottom-nav-item">
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/></svg>
+      Templates
+    </a>
+    <a href="/desk.html" class="bottom-nav-item">
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+      My Docs
+    </a>
+    <a href="/admin/" class="bottom-nav-item">
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+      Admin
+    </a>
+  </nav>
+
+  <!-- New doc modal -->
   <div class="modal-overlay" id="new-doc-modal">
-    <div class="modal">
+    <div class="modal" style="max-width:400px">
       <div class="modal-header">
         <h3 class="modal-title">New Document</h3>
         <div class="modal-close" onclick="closeModal()">
@@ -164,9 +307,9 @@
       <div class="modal-body">
         <div class="input-group">
           <label class="input-label">Document Name <span class="required">*</span></label>
-          <input class="input" type="text" id="new-doc-name" placeholder="e.g. John Smith — Employment Contract">
+          <input class="input" type="text" id="new-doc-name" placeholder="e.g. John Smith — Registration">
         </div>
-        <p style="font-size:13px;color:var(--gray-400)">Template: <strong id="selected-template-name" style="color:var(--gray-700)"></strong></p>
+        <p style="font-size:13px;color:var(--gray-400);margin-top:8px">Template: <strong id="selected-template-name" style="color:var(--gray-700)"></strong></p>
       </div>
       <div class="modal-footer">
         <button class="btn btn-ghost btn-sm" onclick="closeModal()">Cancel</button>
@@ -179,31 +322,19 @@
   </div>
 
   <div id="toast-container"></div>
-
   <script src="/config.js"></script>
   <script src="/assets/js/api.js"></script>
   <script src="/assets/js/auth.js"></script>
   <script src="/assets/js/sidebar.js"></script>
   <script>
     let currentUser = null;
-    let selectedTemplateId = null;
     let allTemplates = [];
+    let selectedTemplateId = null;
 
     async function init() {
       currentUser = requireAuth();
       if (!currentUser) return;
-
-      renderSidebar();
-      renderUserInSidebar(currentUser);
       setGreeting();
-
-      if (currentUser.role === 'admin') {
-        document.getElementById('admin-btn').style.display = 'flex';
-        document.getElementById('stats-row').style.display = 'grid';
-        document.querySelectorAll('.admin-only').forEach(el => el.style.display = '');
-        loadStats();
-      }
-
       await Promise.all([loadTemplates(), loadRecentDocs()]);
     }
 
@@ -211,72 +342,19 @@
       const h = new Date().getHours();
       const period = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
       const name = currentUser.name.split(' ')[0];
-      document.getElementById('greeting-time').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+      document.getElementById('greeting-date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
       document.getElementById('greeting-text').textContent = `${period}, ${name}`;
     }
 
-    async function loadStats() {
+    async function loadTemplates() {
       try {
-        const { stats } = await api.admin.stats();
-        document.getElementById('stats-row').innerHTML = `
-          <div class="stat-card">
-            <div class="stat-value">${stats.total_documents}</div>
-            <div class="stat-label">Total Documents</div>
-            <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg></div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-value">${stats.total_templates}</div>
-            <div class="stat-label">Active Templates</div>
-            <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5z"/></svg></div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-value">${stats.total_users}</div>
-            <div class="stat-label">Users</div>
-            <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1z"/></svg></div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-value">${stats.documents_this_week}</div>
-            <div class="stat-label">Docs This Week</div>
-            <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg></div>
-          </div>
-        `;
-      } catch {}
-    }
-
-    async function loadTemplates(categoryId = '') {
-      try {
-        const params = categoryId ? { category: categoryId } : {};
-        const { templates } = await api.templates.list(params);
+        const { templates } = await api.templates.list();
         allTemplates = templates;
-        renderTemplates(templates);
         renderCategories(templates);
-      } catch (err) {
-        document.getElementById('templates-grid').innerHTML = `<p class="text-muted text-sm">Failed to load templates</p>`;
+        renderTemplates(templates.slice(0, 10));
+      } catch {
+        document.getElementById('templates-grid').innerHTML = '<p class="text-muted text-sm" style="grid-column:1/-1">Failed to load templates</p>';
       }
-    }
-
-    function renderTemplates(templates) {
-      const grid = document.getElementById('templates-grid');
-      if (!templates.length) {
-        grid.innerHTML = `
-          <div class="empty-state" style="grid-column:1/-1">
-            <div class="empty-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5z"/></svg></div>
-            <div class="empty-title">No templates yet</div>
-            <div class="empty-text">Admins can create templates in the admin panel</div>
-          </div>`;
-        return;
-      }
-      grid.innerHTML = templates.map(t => `
-        <div class="template-card" onclick="openNewDoc('${t.id}', '${escHtml(t.name)}')">
-          <div class="template-cat-bar" style="background:${t.category_color || 'var(--blue-400)'}"></div>
-          <div class="template-name">${escHtml(t.name)}</div>
-          <div class="template-desc">${escHtml(t.description || 'No description')}</div>
-          <div class="template-meta">
-            <span class="template-fields">${t.field_count || 0} fields</span>
-            <button class="template-use-btn">Use Template</button>
-          </div>
-        </div>
-      `).join('');
     }
 
     function renderCategories(templates) {
@@ -284,45 +362,68 @@
       templates.forEach(t => { if (t.category_id) seen[t.category_id] = { name: t.category_name, color: t.category_color }; });
       const filters = document.getElementById('cat-filters');
       const extra = Object.entries(seen).map(([id, c]) =>
-        `<div class="cat-chip" data-cat="${id}" style="border-color:${c.color}20" onclick="filterCat('${id}', this)">${escHtml(c.name)}</div>`
+        `<button class="cat-chip" onclick="filterCat('${id}', this)">${escHtml(c.name)}</button>`
       ).join('');
-      filters.innerHTML = `<div class="cat-chip active" data-cat="" onclick="filterCat('', this)">All</div>` + extra;
+      filters.innerHTML = `<button class="cat-chip active" onclick="filterCat('', this)">All</button>${extra}`;
     }
 
     function filterCat(catId, el) {
       document.querySelectorAll('.cat-chip').forEach(c => c.classList.remove('active'));
       el.classList.add('active');
-      loadTemplates(catId);
+      const filtered = catId ? allTemplates.filter(t => t.category_id == catId) : allTemplates;
+      renderTemplates(filtered.slice(0, 10));
+    }
+
+    function filterTemplates(q) {
+      const filtered = allTemplates.filter(t => t.name.toLowerCase().includes(q.toLowerCase()));
+      renderTemplates(filtered.slice(0, 10));
+    }
+
+    function renderTemplates(templates) {
+      const grid = document.getElementById('templates-grid');
+      if (!templates.length) {
+        grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:32px 0;color:var(--gray-400);font-size:13px">No templates found</div>';
+        return;
+      }
+      grid.innerHTML = templates.map(t => {
+        const ss = t.screenshot_url
+          ? `<img class="template-ss" src="${escHtml(t.screenshot_url)}" alt="" loading="lazy">`
+          : `<div class="template-ss-placeholder"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5z"/></svg></div>`;
+        return `
+          <div class="template-card">
+            ${ss}
+            <div class="template-card-body">
+              <div class="template-card-name">${escHtml(t.name)}</div>
+              <div class="template-card-meta">
+                <span class="template-card-fields">${t.field_count || 0} fields</span>
+                ${t.category_name ? `<span class="template-card-cat">${escHtml(t.category_name)}</span>` : ''}
+              </div>
+            </div>
+            <button class="template-card-btn" onclick="openNewDoc('${t.id}', '${escHtml(t.name)}')">Create Document</button>
+          </div>`;
+      }).join('');
     }
 
     async function loadRecentDocs() {
       try {
         const { documents } = await api.documents.list({ limit: 6 });
-        const list = document.getElementById('recent-list');
+        const grid = document.getElementById('recent-grid');
         if (!documents.length) {
-          list.innerHTML = `
-            <div class="empty-state">
-              <div class="empty-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg></div>
-              <div class="empty-title">No documents yet</div>
-              <div class="empty-text">Create your first document from a template above</div>
-            </div>`;
+          grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:24px 0;color:var(--gray-400);font-size:13px">No documents yet</div>';
           return;
         }
-        list.innerHTML = documents.map(d => `
-          <div class="doc-row" onclick="window.location.href='/doc.html?id=${d.id}'">
-            <div class="doc-row-icon">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        grid.innerHTML = documents.map(d => `
+          <div class="doc-card" onclick="window.location.href='/doc.html?id=${d.id}'">
+            <div class="doc-card-ss-placeholder">
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             </div>
-            <div class="doc-row-main">
-              <div class="doc-row-name">${escHtml(d.name)}</div>
-              <div class="doc-row-sub">${escHtml(d.template_name)} · ${formatDate(d.updated_at)}</div>
-            </div>
-            <div class="doc-row-right">
-              <span class="doc-row-number">${d.doc_number}</span>
+            <div class="doc-card-name">${escHtml(d.name)}</div>
+            <div class="doc-card-number">${d.doc_number}</div>
+            <div class="doc-card-foot">
+              <span class="doc-card-date">${formatDate(d.updated_at)}</span>
               ${statusBadge(d.status)}
             </div>
-          </div>
-        `).join('');
+          </div>`).join('');
       } catch {}
     }
 
@@ -333,21 +434,16 @@
       document.getElementById('new-doc-modal').classList.add('open');
       setTimeout(() => document.getElementById('new-doc-name').focus(), 100);
     }
-
-    function closeModal() {
-      document.getElementById('new-doc-modal').classList.remove('open');
-    }
+    function closeModal() { document.getElementById('new-doc-modal').classList.remove('open'); }
 
     async function createDocument() {
       const name = document.getElementById('new-doc-name').value.trim();
       if (!name) { toast('Please enter a document name', 'error'); return; }
-
       try {
         const fd = new FormData();
         fd.append('template_id', selectedTemplateId);
         fd.append('name', name);
         fd.append('data', JSON.stringify({}));
-
         const res = await api.documents.create(fd);
         closeModal();
         toast('Document created!', 'success');
@@ -357,14 +453,15 @@
       }
     }
 
+    function openDrawer() { document.getElementById('hamburger-overlay').classList.add('open'); }
+    function closeDrawer() { document.getElementById('hamburger-overlay').classList.remove('open'); }
+
     function escHtml(str) {
       if (!str) return '';
-      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
 
-    document.getElementById('new-doc-modal').addEventListener('click', e => {
-      if (e.target.id === 'new-doc-modal') closeModal();
-    });
+    document.getElementById('new-doc-modal').addEventListener('click', e => { if (e.target.id === 'new-doc-modal') closeModal(); });
 
     init();
   </script>
