@@ -5,41 +5,27 @@ const { download } = require('./r2');
 const { queryAll } = require('./d1');
 
 const EMU_PER_MM = 36000;
-
 const log = (msg) => console.log(`[GENERATOR] ${new Date().toISOString()} — ${msg}`);
 
 async function generateDocument(templateR2Key, fieldData, imageFields = []) {
-  log(`START — template: ${templateR2Key}, imageFields: ${imageFields.length}, textFields: ${Object.keys(fieldData).length}`);
+  log(`START — template: ${templateR2Key}, imageFields: ${imageFields.length}`);
   const t0 = Date.now();
 
-  log('Downloading template from R2...');
   const templateBuffer = await download(templateR2Key);
   log(`Template downloaded — ${templateBuffer.length} bytes (${Date.now() - t0}ms)`);
 
   const zip = new PizZip(templateBuffer);
 
-  // Dump the raw document.xml so we can see exactly what the tag looks like
-  const rawXml = zip.file('word/document.xml').asText();
-  log(`document.xml length: ${rawXml.length} chars`);
-
-  // Log every occurrence of "image" in the XML so we can see tag format
-  const imageMatches = [...rawXml.matchAll(/[^<]{0,30}image[^>]{0,30}/g)].map(m => m[0]);
-  log(`"image" occurrences in raw XML (${imageMatches.length}): ${JSON.stringify(imageMatches.slice(0, 10))}`);
-
   for (const imgField of imageFields) {
-    log(`--- Processing image field: "${imgField.field_name}", r2_key: "${imgField.r2_key}", coords: ${JSON.stringify(imgField.coords)}`);
+    log(`Injecting image field: "${imgField.field_name}"`);
     try {
-      const t1 = Date.now();
-      await injectImageBeforeRender(zip, imgField, rawXml);
-      log(`Image injection done for "${imgField.field_name}" (${Date.now() - t1}ms)`);
+      await injectImageBeforeRender(zip, imgField);
     } catch (err) {
-      log(`ERROR injecting image "${imgField.field_name}": ${err.message}`);
+      log(`ERROR injecting "${imgField.field_name}": ${err.message}`);
       console.error(err);
     }
   }
 
-  log('Running docxtemplater render...');
-  const t2 = Date.now();
   const doc = new Docxtemplater(zip, {
     paragraphLoop: true,
     linebreaks: true,
@@ -47,7 +33,6 @@ async function generateDocument(templateR2Key, fieldData, imageFields = []) {
   });
 
   doc.render(fieldData);
-  log(`docxtemplater render done (${Date.now() - t2}ms)`);
 
   const output = doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' });
   log(`DONE — output: ${output.length} bytes — total: ${Date.now() - t0}ms`);
@@ -61,72 +46,84 @@ async function injectImageBeforeRender(zip, imgField) {
   const heightEmu = Math.round(coords.height * EMU_PER_MM);
   const widthPx   = Math.round((coords.width  / 25.4) * 96);
   const heightPx  = Math.round((coords.height / 25.4) * 96);
-  log(`  EMU: ${widthEmu}x${heightEmu}, px: ${widthPx}x${heightPx}`);
 
-  log(`  Downloading image from R2: ${r2_key}`);
+  // Download and process image
   const rawBuffer = await download(r2_key);
-  log(`  Image downloaded: ${rawBuffer.length} bytes`);
-
   const imgBuffer = await sharp(rawBuffer)
     .resize(widthPx, heightPx, { fit: 'fill' })
     .png()
     .toBuffer();
-  log(`  sharp processed: ${imgBuffer.length} bytes`);
 
-  const imgPath = `word/media/img_${field_name}.png`;
-  zip.file(imgPath, imgBuffer);
-  log(`  Added to zip: ${imgPath}`);
+  // Add image file to zip
+  zip.file(`word/media/img_${field_name}.png`, imgBuffer);
 
+  // Add relationship
   const rId      = `rIdImg_${field_name}`;
   const relsPath = 'word/_rels/document.xml.rels';
   const relsXml  = zip.file(relsPath).asText();
   const newRel   = `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/img_${field_name}.png"/>`;
   zip.file(relsPath, relsXml.replace('</Relationships>', `${newRel}</Relationships>`));
-  log(`  Relationship added: ${rId}`);
 
-  const drawingXml = `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${widthEmu}" cy="${heightEmu}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="1" name="img_${field_name}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="img_${field_name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${widthEmu}" cy="${heightEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`;
+  // Inline image drawing XML — this replaces the entire text box shape
+  const inlineDrawing = `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${widthEmu}" cy="${heightEmu}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="1" name="img_${field_name}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="img_${field_name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${widthEmu}" cy="${heightEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`;
 
-  const docPath = 'word/document.xml';
-  const docXml  = zip.file(docPath).asText();
-  const tagText = `type:image:${field_name}`;
+  const docPath  = 'word/document.xml';
+  const docXml   = zip.file(docPath).asText();
+  const tagText  = `type:image:${field_name}`;
+  const tagIndex = docXml.indexOf(tagText);
 
-  log(`  Searching for tag: "${tagText}" in document.xml...`);
-
-  // Log the 200 chars around where the tag appears (if it does)
-  const tagIdx = docXml.indexOf(tagText);
-  if (tagIdx === -1) {
-    log(`  TAG NOT FOUND — dumping first 500 chars of document.xml for inspection:`);
-    log(`  ${docXml.slice(0, 500)}`);
-  } else {
-    log(`  Tag found at index ${tagIdx}`);
-    log(`  Context: ...${docXml.slice(Math.max(0, tagIdx - 100), tagIdx + 100)}...`);
+  if (tagIndex === -1) {
+    log(`  WARNING: tag "${tagText}" not found in document.xml`);
+    return;
   }
 
-  const parts = docXml.split('</w:p>');
-  log(`  Total paragraphs: ${parts.length}`);
-  let found = false;
+  log(`  Tag found at index ${tagIndex}`);
 
-  const replacementPara = `<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:r>${drawingXml}</w:r></w:p>`;
+  // The tag is inside a text box shape. The full shape is wrapped in either
+  // <w:drawing> or <mc:AlternateContent>. We need to replace the entire
+  // parent drawing element — not just the inner paragraph.
+  //
+  // Walk backwards from the tag to find the opening <w:drawing or <mc:AlternateContent
+  const beforeTag = docXml.slice(0, tagIndex);
 
-  const newParts = parts.map((part, i) => {
-    if (!found && part.includes(tagText)) {
-      found = true;
-      log(`  Tag found in paragraph chunk #${i}`);
-      const paraStart = part.lastIndexOf('<w:p');
-      if (paraStart === -1) return replacementPara;
-      const before = part.slice(0, paraStart);
-      return before + replacementPara;
-    }
-    return part === '' ? '' : part + '</w:p>';
-  });
+  // Try <w:drawing first (most common), then <mc:AlternateContent
+  let shapeStart = -1;
+  let shapeOpenTag = '';
+  let shapeCloseTag = '';
 
-  if (!found) {
-    log(`  WARNING: tag "${tagText}" not found in any paragraph chunk`);
-  } else {
-    log(`  Paragraph replaced successfully`);
+  const drawingIdx = beforeTag.lastIndexOf('<w:drawing');
+  const altContentIdx = beforeTag.lastIndexOf('<mc:AlternateContent');
+
+  if (drawingIdx !== -1 && drawingIdx > altContentIdx) {
+    shapeStart   = drawingIdx;
+    shapeOpenTag = '<w:drawing';
+    shapeCloseTag = '</w:drawing>';
+  } else if (altContentIdx !== -1) {
+    shapeStart    = altContentIdx;
+    shapeOpenTag  = '<mc:AlternateContent';
+    shapeCloseTag = '</mc:AlternateContent>';
   }
 
-  zip.file(docPath, newParts.join(''));
+  if (shapeStart === -1) {
+    log(`  WARNING: could not find parent shape element for "${field_name}"`);
+    return;
+  }
+
+  // Find the matching closing tag after the tag position
+  const shapeEnd = docXml.indexOf(shapeCloseTag, tagIndex);
+  if (shapeEnd === -1) {
+    log(`  WARNING: could not find closing "${shapeCloseTag}" for "${field_name}"`);
+    return;
+  }
+
+  const fullShapeEnd = shapeEnd + shapeCloseTag.length;
+  log(`  Replacing shape from index ${shapeStart} to ${fullShapeEnd} (was ${shapeOpenTag}...${shapeCloseTag})`);
+
+  // Replace the entire shape with our inline image drawing
+  // The drawing goes inside a <w:r> run inside the same paragraph structure
+  const newDocXml = docXml.slice(0, shapeStart) + inlineDrawing + docXml.slice(fullShapeEnd);
+  zip.file(docPath, newDocXml);
+  log(`  Shape replaced successfully`);
 }
 
 async function buildImageFields(templateId, documentId) {
