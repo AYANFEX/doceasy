@@ -12,8 +12,6 @@ async function generateDocument(templateR2Key, fieldData, imageFields = []) {
   const t0 = Date.now();
 
   const templateBuffer = await download(templateR2Key);
-  log(`Template downloaded — ${templateBuffer.length} bytes (${Date.now() - t0}ms)`);
-
   const zip = new PizZip(templateBuffer);
 
   for (const imgField of imageFields) {
@@ -46,26 +44,30 @@ async function injectImageBeforeRender(zip, imgField) {
   const heightEmu = Math.round(coords.height * EMU_PER_MM);
   const widthPx   = Math.round((coords.width  / 25.4) * 96);
   const heightPx  = Math.round((coords.height / 25.4) * 96);
+  const xEmu      = Math.round(coords.x * EMU_PER_MM);
+  const yEmu      = Math.round(coords.y * EMU_PER_MM);
 
-  // Download and process image
+  log(`  coords — x:${coords.x}mm y:${coords.y}mm w:${coords.width}mm h:${coords.height}mm`);
+  log(`  EMU    — x:${xEmu} y:${yEmu} w:${widthEmu} h:${heightEmu}`);
+
   const rawBuffer = await download(r2_key);
   const imgBuffer = await sharp(rawBuffer)
     .resize(widthPx, heightPx, { fit: 'fill' })
     .png()
     .toBuffer();
 
-  // Add image file to zip
   zip.file(`word/media/img_${field_name}.png`, imgBuffer);
 
-  // Add relationship
   const rId      = `rIdImg_${field_name}`;
   const relsPath = 'word/_rels/document.xml.rels';
   const relsXml  = zip.file(relsPath).asText();
   const newRel   = `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/img_${field_name}.png"/>`;
   zip.file(relsPath, relsXml.replace('</Relationships>', `${newRel}</Relationships>`));
 
-  // Inline image drawing XML — this replaces the entire text box shape
-  const inlineDrawing = `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${widthEmu}" cy="${heightEmu}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="1" name="img_${field_name}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="img_${field_name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${widthEmu}" cy="${heightEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`;
+  // Anchored drawing — floats at absolute x/y position, text flows behind/around it
+  // simplePos=0 means use positionH/positionV for placement (not simplePos x/y)
+  // layoutInCell=0, allowOverlap=1 — behaves like a floating shape layer
+  const anchoredDrawing = `<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251658240" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${xEmu}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${yEmu}</wp:posOffset></wp:positionV><wp:extent cx="${widthEmu}" cy="${heightEmu}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="1" name="img_${field_name}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="img_${field_name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${widthEmu}" cy="${heightEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing>`;
 
   const docPath  = 'word/document.xml';
   const docXml   = zip.file(docPath).asText();
@@ -77,53 +79,34 @@ async function injectImageBeforeRender(zip, imgField) {
     return;
   }
 
-  log(`  Tag found at index ${tagIndex}`);
+  const beforeTag   = docXml.slice(0, tagIndex);
+  const drawingIdx  = beforeTag.lastIndexOf('<w:drawing');
+  const altIdx      = beforeTag.lastIndexOf('<mc:AlternateContent');
 
-  // The tag is inside a text box shape. The full shape is wrapped in either
-  // <w:drawing> or <mc:AlternateContent>. We need to replace the entire
-  // parent drawing element — not just the inner paragraph.
-  //
-  // Walk backwards from the tag to find the opening <w:drawing or <mc:AlternateContent
-  const beforeTag = docXml.slice(0, tagIndex);
+  let shapeStart, shapeCloseTag;
 
-  // Try <w:drawing first (most common), then <mc:AlternateContent
-  let shapeStart = -1;
-  let shapeOpenTag = '';
-  let shapeCloseTag = '';
-
-  const drawingIdx = beforeTag.lastIndexOf('<w:drawing');
-  const altContentIdx = beforeTag.lastIndexOf('<mc:AlternateContent');
-
-  if (drawingIdx !== -1 && drawingIdx > altContentIdx) {
-    shapeStart   = drawingIdx;
-    shapeOpenTag = '<w:drawing';
+  if (drawingIdx !== -1 && drawingIdx > altIdx) {
+    shapeStart    = drawingIdx;
     shapeCloseTag = '</w:drawing>';
-  } else if (altContentIdx !== -1) {
-    shapeStart    = altContentIdx;
-    shapeOpenTag  = '<mc:AlternateContent';
+  } else if (altIdx !== -1) {
+    shapeStart    = altIdx;
     shapeCloseTag = '</mc:AlternateContent>';
-  }
-
-  if (shapeStart === -1) {
+  } else {
     log(`  WARNING: could not find parent shape element for "${field_name}"`);
     return;
   }
 
-  // Find the matching closing tag after the tag position
-  const shapeEnd = docXml.indexOf(shapeCloseTag, tagIndex);
+  const shapeEnd    = docXml.indexOf(shapeCloseTag, tagIndex);
   if (shapeEnd === -1) {
-    log(`  WARNING: could not find closing "${shapeCloseTag}" for "${field_name}"`);
+    log(`  WARNING: could not find closing "${shapeCloseTag}"`);
     return;
   }
 
   const fullShapeEnd = shapeEnd + shapeCloseTag.length;
-  log(`  Replacing shape from index ${shapeStart} to ${fullShapeEnd} (was ${shapeOpenTag}...${shapeCloseTag})`);
+  log(`  Replacing shape [${shapeStart}→${fullShapeEnd}] with anchored drawing`);
 
-  // Replace the entire shape with our inline image drawing
-  // The drawing goes inside a <w:r> run inside the same paragraph structure
-  const newDocXml = docXml.slice(0, shapeStart) + inlineDrawing + docXml.slice(fullShapeEnd);
-  zip.file(docPath, newDocXml);
-  log(`  Shape replaced successfully`);
+  zip.file(docPath, docXml.slice(0, shapeStart) + anchoredDrawing + docXml.slice(fullShapeEnd));
+  log(`  Done`);
 }
 
 async function buildImageFields(templateId, documentId) {
