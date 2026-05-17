@@ -25,8 +25,6 @@ async function generateDocument(templateR2Key, fieldData, imageFields = []) {
   }
 
   const doc = new Docxtemplater(zip, {
-    paragraphLoop: true,
-    linebreaks: true,
     nullGetter: () => '',
   });
 
