@@ -4,7 +4,7 @@ const { v4: uuidv4 } = require('uuid');
 const path = require('path');
 const fs = require('fs');
 const { queryAll, queryOne, run, batch } = require('../services/d1');
-const { upload: r2Upload, remove: r2Remove, templateKey, download: r2Download } = require('../services/r2');
+const { upload: r2Upload, remove: r2Remove, templateKey, download: r2Download, presignedUrl } = require('../services/r2');
 const { parseTemplate } = require('../services/parser');
 const { log, Actions } = require('../services/activity');
 const auth = require('../middleware/auth');
@@ -54,6 +54,17 @@ router.get('/', auth, async (req, res) => {
     sql += ' GROUP BY t.id ORDER BY t.created_at DESC';
 
     const templates = await queryAll(sql, params);
+
+    // Generate short-lived presigned URLs for screenshots
+    for (const t of templates) {
+      if (t.screenshot_key) {
+        try { t.screenshot_url = await presignedUrl(t.screenshot_key, 3600); }
+        catch { t.screenshot_url = null; }
+      } else {
+        t.screenshot_url = null;
+      }
+    }
+
     res.json({ templates });
   } catch (err) {
     console.error(err);
