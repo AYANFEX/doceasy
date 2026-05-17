@@ -412,18 +412,21 @@
           grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:24px 0;color:var(--gray-400);font-size:13px">No documents yet</div>';
           return;
         }
-        grid.innerHTML = documents.map(d => `
+        grid.innerHTML = documents.map(d => {
+          const ss = d.template_screenshot_url
+            ? `<img class="doc-card-ss" src="${escHtml(d.template_screenshot_url)}" alt="" loading="lazy">`
+            : `<div class="doc-card-ss-placeholder"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg></div>`;
+          return `
           <div class="doc-card" onclick="window.location.href='/doc.html?id=${d.id}'">
-            <div class="doc-card-ss-placeholder">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-            </div>
+            ${ss}
             <div class="doc-card-name">${escHtml(d.name)}</div>
             <div class="doc-card-number">${d.doc_number}</div>
             <div class="doc-card-foot">
               <span class="doc-card-date">${formatDate(d.updated_at)}</span>
               ${statusBadge(d.status)}
             </div>
-          </div>`).join('');
+          </div>`;
+        }).join('');
       } catch {}
     }
 
