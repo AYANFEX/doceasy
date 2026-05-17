@@ -38,7 +38,7 @@ router.get('/', auth, async (req, res) => {
     const isAdmin = req.user.role === 'admin';
 
     let sql = `
-      SELECT d.*, t.name as template_name, t.screenshot_url as template_screenshot_url, u.name as user_name
+      SELECT d.*, t.name as template_name, t.screenshot_key as template_screenshot_key, u.name as user_name
       FROM documents d
       JOIN templates t ON t.id = d.template_id
       JOIN users u ON u.id = d.user_id
@@ -56,6 +56,16 @@ router.get('/', auth, async (req, res) => {
     if (req.query.limit) { sql += ' LIMIT ?'; params.push(parseInt(req.query.limit)); }
 
     const documents = await queryAll(sql, params);
+    // Generate presigned URLs for template screenshots
+    for (const d of documents) {
+      if (d.template_screenshot_key) {
+        try { d.template_screenshot_url = await presignedUrl(d.template_screenshot_key, 3600); }
+        catch { d.template_screenshot_url = null; }
+      } else {
+        d.template_screenshot_url = null;
+      }
+    }
+
     res.json({ documents });
   } catch (err) {
     console.error(err);
@@ -67,7 +77,7 @@ router.get('/', auth, async (req, res) => {
 router.get('/:id', auth, async (req, res) => {
   try {
     const doc = await queryOne(
-      `SELECT d.*, t.name as template_name, t.screenshot_url as template_screenshot_url, u.name as user_name
+      `SELECT d.*, t.name as template_name, t.screenshot_key as template_screenshot_key, u.name as user_name
        FROM documents d
        JOIN templates t ON t.id = d.template_id
        JOIN users u ON u.id = d.user_id
