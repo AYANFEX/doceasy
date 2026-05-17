@@ -213,14 +213,14 @@ router.delete('/:id', auth, adminOnly, async (req, res) => {
 // POST /api/templates/:id/fields — update field config (label, required, order)
 router.post('/:id/fields', auth, adminOnly, async (req, res) => {
   try {
-    const { fields } = req.body; // [{ id, label, required, order_index, options }]
+    const { fields } = req.body; // [{ id, label, placeholder, required, order_index, options }]
     if (!fields?.length) return res.status(400).json({ error: 'Fields required' });
 
     for (const f of fields) {
       await run(
-        `UPDATE fields SET label = ?, required = ?, order_index = ?, options = ?
+        `UPDATE fields SET label = ?, placeholder = ?, required = ?, order_index = ?, options = ?
          WHERE id = ? AND template_id = ?`,
-        [f.label, f.required ? 1 : 0, f.order_index, f.options ? JSON.stringify(f.options) : null, f.id, req.params.id]
+        [f.label, f.placeholder || null, f.required ? 1 : 0, f.order_index, f.options ? JSON.stringify(f.options) : null, f.id, req.params.id]
       );
     }
 
