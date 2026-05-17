@@ -410,12 +410,11 @@
 
           prog.style.display = 'none';
           toast(`Template uploaded — ${parsedFields.length} field${parsedFields.length !== 1 ? 's' : ''} detected`, 'success');
-          document.getElementById('upload-card').style.display = 'none';
-          document.getElementById('ss-upload-strip').style.display = 'flex';
-          history.replaceState({}, '', `/admin/template-create.html?id=${templateId}`);
-          document.getElementById('save-btn-text').textContent = 'Save Changes';
-          showFields(parsedFields);
-          loadPreview();
+          // Redirect to edit page so admin can configure fields — prevents duplicate creation
+          setTimeout(() => {
+            window.location.href = `/admin/template-create.html?id=${templateId}`;
+          }, 800);
+          return; // prevent finally from re-enabling button
 
         } else {
           await api.templates.update(editId, {
@@ -427,12 +426,14 @@
           const fields = parsedFields.map((f, i) => ({
             id: fieldIds[f.field_name] || f.id,
             label: document.getElementById(`label-${f.field_name}`)?.value || f.label,
+            placeholder: document.getElementById(`placeholder-${f.field_name}`)?.value || '',
             required: document.getElementById(`req-${f.field_name}`)?.dataset.on === 'true' ? 1 : 0,
             order_index: i,
           }));
           if (fields.length) await api.templates.saveFields(editId, fields);
 
           toast('Template saved', 'success');
+          setTimeout(() => { window.location.href = `/admin/template-create.html?id=${editId}`; }, 800);
         }
       } catch (err) {
         toast(err.message || 'Save failed', 'error');
@@ -448,6 +449,7 @@
         const fields = parsedFields.map((f, i) => ({
           id: fieldIds[f.field_name] || f.id,
           label: document.getElementById(`label-${f.field_name}`)?.value || f.label,
+          placeholder: document.getElementById(`placeholder-${f.field_name}`)?.value || '',
           required: document.getElementById(`req-${f.field_name}`)?.dataset.on === 'true' ? 1 : 0,
           order_index: i,
         }));
@@ -499,6 +501,7 @@
           <div>
             <div class="field-name-tag">{${esc(f.field_name)}}</div>
             <input class="input" type="text" id="label-${f.field_name}" value="${esc(f.label)}" placeholder="Label" style="margin-top:6px;font-size:13px;padding:6px 10px">
+          <input class="input" type="text" id="placeholder-${f.field_name}" value="${esc(f.placeholder||'')}" placeholder="Placeholder / example text (optional)" style="margin-top:4px;font-size:12px;padding:5px 10px;color:var(--gray-500)">
           </div>
           <span class="badge field-type-badge ${typeColors[f.field_type] || 'badge-gray'}">${f.field_type}</span>
           <button class="req-toggle ${f.required?'on':'off'}" id="req-${f.field_name}" data-on="${!!f.required}" onclick="toggleReq('${f.field_name}', this)"></button>
