@@ -78,17 +78,20 @@ async function injectImageBeforeRender(zip, imgField) {
   }
 
   const beforeTag   = docXml.slice(0, tagIndex);
-  const drawingIdx  = beforeTag.lastIndexOf('<w:drawing');
   const altIdx      = beforeTag.lastIndexOf('<mc:AlternateContent');
+  const drawingIdx  = beforeTag.lastIndexOf('<w:drawing');
 
   let shapeStart, shapeCloseTag;
 
-  if (drawingIdx !== -1 && drawingIdx > altIdx) {
-    shapeStart    = drawingIdx;
-    shapeCloseTag = '</w:drawing>';
-  } else if (altIdx !== -1) {
+  // ALWAYS prefer mc:AlternateContent if present — it wraps the w:drawing
+  // and also contains a VML fallback. If we only replace the inner w:drawing,
+  // WPS/older renderers fall back to the VML and ignore our image.
+  if (altIdx !== -1 && altIdx > drawingIdx) {
     shapeStart    = altIdx;
     shapeCloseTag = '</mc:AlternateContent>';
+  } else if (drawingIdx !== -1) {
+    shapeStart    = drawingIdx;
+    shapeCloseTag = '</w:drawing>';
   } else {
     log(`  WARNING: could not find parent shape element for "${field_name}"`);
     return;
