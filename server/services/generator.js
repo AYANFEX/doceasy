@@ -56,6 +56,20 @@ async function injectImageBeforeRender(zip, imgField) {
 
   zip.file(`word/media/img_${field_name}.png`, imgBuffer);
 
+  // Register PNG content type if not already present
+  const ctPath = '[Content_Types].xml';
+  const ctXml  = zip.file(ctPath).asText();
+  if (!ctXml.includes('Extension="png"')) {
+    zip.file(ctPath, ctXml.replace(
+      '<Types ',
+      '<Types '
+    ).replace(
+      '</Types>',
+      '<Default Extension="png" ContentType="image/png"/></Types>'
+    ));
+    log(`  Registered PNG content type`);
+  }
+
   const rId      = `rIdImg_${field_name}`;
   const relsPath = 'word/_rels/document.xml.rels';
   const relsXml  = zip.file(relsPath).asText();
@@ -106,7 +120,17 @@ async function injectImageBeforeRender(zip, imgField) {
   const fullShapeEnd = shapeEnd + shapeCloseTag.length;
   log(`  Replacing shape [${shapeStart}→${fullShapeEnd}] with anchored drawing`);
 
-  zip.file(docPath, docXml.slice(0, shapeStart) + anchoredDrawing + docXml.slice(fullShapeEnd));
+  // If we're replacing an mc:AlternateContent, we need BOTH Choice variants
+  // so the image renders in Word (wpml14) AND WPS (wps).
+  // We also keep a simple Fallback with the drawing for maximum compatibility.
+  let replacement;
+  if (shapeCloseTag === '</mc:AlternateContent>') {
+    replacement = `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="wps">${anchoredDrawing}</mc:Choice><mc:Choice Requires="wpml14">${anchoredDrawing}</mc:Choice><mc:Fallback>${anchoredDrawing}</mc:Fallback></mc:AlternateContent>`;
+  } else {
+    replacement = anchoredDrawing;
+  }
+
+  zip.file(docPath, docXml.slice(0, shapeStart) + replacement + docXml.slice(fullShapeEnd));
   log(`  Done`);
 }
 
