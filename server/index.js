@@ -8,6 +8,11 @@ const path = require('path');
 const app = express();
 
 // ─── Security ───────────────────────────────────────────────
+app.use(cors({
+  origin: 'https://abikaz.name.ng',
+  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+}));
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
   contentSecurityPolicy: {
@@ -25,11 +30,6 @@ app.use(helmet({
       upgradeInsecureRequests: [],
     },
   },
-}));
-app.use(cors({
-  origin: 'https://abikaz.name.ng',
-  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 
 // ─── Dynamic config.js — exposes API URL to frontend ────────
