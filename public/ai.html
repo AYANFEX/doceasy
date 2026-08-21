@@ -6,15 +6,42 @@
   <title>DocEase AI — DOCEASY</title>
   <link rel="stylesheet" href="/assets/css/main.css">
   <style>
-    body { background: var(--gray-50); height: 100vh; overflow: hidden; display: flex; }
-    
-    /* App Layout override */
-    .ai-layout { display: flex; width: 100vw; height: 100vh; overflow: hidden; }
+    body { background: var(--gray-50); height: 100vh; overflow: hidden; }
 
-    /* Conversations Sidebar */
+    /* Top bar (mobile) */
+    .top-bar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+      height: 56px; background: var(--white);
+      border-bottom: 1px solid var(--gray-100);
+      display: flex; align-items: center; padding: 0 16px; gap: 12px;
+    }
+    .top-bar-back {
+      display: flex; align-items: center; justify-content: center;
+      width: 36px; height: 36px; border-radius: 10px; color: var(--gray-600); flex-shrink: 0;
+    }
+    .top-bar-back:active { background: var(--gray-100); }
+    .top-bar-info { flex: 1; min-width: 0; }
+    .top-bar-title { font-family: var(--font-display); font-size: 15px; font-weight: 800; color: var(--gray-900); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .top-bar-sub { font-size: 10px; color: var(--success); font-weight: 600; display: flex; align-items: center; gap: 4px; }
+    .top-bar-sub::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--success); display: inline-block; }
+    .top-bar-icon-btn {
+      width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+      color: var(--gray-600); background: var(--gray-50); border: 1px solid var(--gray-200); flex-shrink: 0;
+    }
+    .top-bar-icon-btn:active { background: var(--gray-100); }
+
+    /* App Layout */
+    .ai-layout { display: flex; width: 100vw; height: 100vh; overflow: hidden; position: relative; }
+
+    /* Conversations Sidebar / Drawer */
     .conv-sidebar {
       width: 280px; background: var(--white); border-right: 1px solid var(--gray-100);
-      display: flex; flex-direction: column; flex-shrink: 0; z-index: 50;
+      display: flex; flex-direction: column; flex-shrink: 0; z-index: 150;
+      transition: transform .25s cubic-bezier(.4,0,.2,1);
+    }
+    .conv-overlay {
+      position: fixed; inset: 0; z-index: 140; background: rgba(15,23,42,.4); backdrop-filter: blur(2px);
+      opacity: 0; pointer-events: none; transition: opacity .25s;
     }
     .conv-header {
       padding: 16px; border-bottom: 1px solid var(--gray-100);
@@ -26,158 +53,220 @@
       padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
       display: flex; align-items: center; gap: 5px; transition: background var(--transition);
     }
-    .new-conv-btn:hover { background: var(--blue-600); }
+    .new-conv-btn:active { background: var(--blue-600); }
     .conv-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
     .conv-item {
       padding: 10px 12px; border-radius: 10px; font-size: 13px; font-weight: 500;
       color: var(--gray-700); cursor: pointer; transition: all var(--transition);
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
     }
-    .conv-item:hover { background: var(--gray-50); }
+    .conv-item:active { background: var(--gray-100); }
     .conv-item.active { background: var(--blue-50); color: var(--blue-700); font-weight: 600; }
-    .conv-item-name { truncate: ellipsis; overflow: hidden; white-space: nowrap; flex: 1; }
-    .conv-del-btn { opacity: 0; background: none; border: none; color: var(--gray-400); cursor: pointer; padding: 2px; border-radius: 4px; }
-    .conv-item:hover .conv-del-btn { opacity: 1; }
+    .conv-item-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+    .conv-del-btn { background: none; border: none; color: var(--gray-400); cursor: pointer; padding: 4px; border-radius: 4px; }
     .conv-del-btn:hover { color: var(--danger); background: #fee2e2; }
 
     /* Main Chat Panel */
-    .chat-main { flex: 1; display: flex; flex-direction: column; background: var(--white); height: 100vh; min-width: 0; position: relative; }
-    .chat-header {
-      padding: 16px 24px; border-bottom: 1px solid var(--gray-100);
-      display: flex; align-items: center; justify-content: space-between; background: var(--white);
+    .chat-main {
+      flex: 1; display: flex; flex-direction: column; background: var(--white);
+      height: 100vh; min-width: 0; position: relative;
+      padding-top: 56px; /* mobile top bar */
+      padding-bottom: 60px; /* mobile bottom nav */
     }
-    .chat-header-info { display: flex; align-items: center; gap: 12px; }
-    .chat-bot-avatar {
-      width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, var(--blue-500), var(--blue-700));
-      display: flex; align-items: center; justify-content: center; color: white; box-shadow: var(--shadow-sm);
-    }
-    .chat-bot-name { font-family: var(--font-display); font-size: 16px; font-weight: 800; color: var(--gray-900); }
-    .chat-bot-status { font-size: 11px; color: var(--success); font-weight: 600; display: flex; align-items: center; gap: 4px; }
-    .chat-bot-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--success); display: inline-block; }
 
     /* Messages container */
     .chat-messages {
-      flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 16px;
+      flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px;
       background: var(--gray-50);
     }
     .message {
-      max-width: 720px; width: 100%; margin: 0 auto; display: flex; gap: 12px; animation: fadeIn .2s ease;
+      max-width: 720px; width: 100%; margin: 0 auto; display: flex; gap: 10px; animation: fadeIn .2s ease;
     }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
     .message.user { flex-direction: row-reverse; }
     .msg-avatar {
-      width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-      font-size: 12px; font-weight: 700; flex-shrink: 0;
+      width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700; flex-shrink: 0;
     }
     .message.user .msg-avatar { background: var(--gray-800); color: white; }
     .message.assistant .msg-avatar { background: var(--blue-500); color: white; }
     .msg-content {
-      background: var(--white); padding: 14px 18px; border-radius: var(--radius-lg);
+      background: var(--white); padding: 12px 16px; border-radius: var(--radius-md);
       font-size: 14px; color: var(--gray-800); line-height: 1.6; box-shadow: var(--shadow-sm);
-      border: 1px solid var(--gray-100); max-width: calc(100% - 50px); word-break: break-word;
+      border: 1px solid var(--gray-100); max-width: calc(100% - 40px); word-break: break-word;
     }
     .message.user .msg-content { background: var(--blue-500); color: white; border-color: var(--blue-500); }
 
     /* Tool Call Card inside message */
     .tool-call-card {
-      background: var(--blue-50); border: 1.5px solid var(--blue-200); border-radius: var(--radius-md);
-      padding: 12px 16px; margin-top: 10px; font-size: 13px; color: var(--blue-900);
+      background: var(--blue-50); border: 1.5px solid var(--blue-200); border-radius: var(--radius-sm);
+      padding: 10px 12px; margin-top: 8px; font-size: 12px; color: var(--blue-900);
     }
-    .tool-card-title { font-weight: 700; font-family: var(--font-display); margin-bottom: 4px; display: flex; align-items: center; gap: 6px; color: var(--blue-700); }
+    .tool-card-title { font-weight: 700; font-family: var(--font-display); margin-bottom: 3px; display: flex; align-items: center; gap: 5px; color: var(--blue-700); }
     .doc-result-box {
       background: white; border: 1.5px solid var(--success); border-radius: var(--radius-md);
-      padding: 14px 18px; margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 14px; margin-top: 10px; display: flex; flex-direction: column; gap: 10px;
     }
     .doc-result-info { display: flex; flex-direction: column; gap: 2px; }
-    .doc-result-title { font-weight: 700; font-family: var(--font-display); color: var(--gray-900); font-size: 14px; }
+    .doc-result-title { font-weight: 700; font-family: var(--font-display); color: var(--gray-900); font-size: 13px; }
     .doc-result-num { font-family: monospace; font-size: 11px; color: var(--blue-600); font-weight: 700; }
-    .doc-result-actions { display: flex; gap: 8px; }
+    .doc-result-actions { display: flex; gap: 6px; }
 
     /* Input area */
     .chat-input-wrap {
-      padding: 16px 24px; background: var(--white); border-top: 1px solid var(--gray-100);
+      padding: 10px 16px; background: var(--white); border-top: 1px solid var(--gray-100);
     }
     .chat-input-box {
-      max-width: 800px; margin: 0 auto; display: flex; align-items: flex-end; gap: 10px;
-      background: var(--gray-50); border: 1.5px solid var(--gray-200); border-radius: var(--radius-lg);
-      padding: 10px 14px; transition: border-color var(--transition);
+      max-width: 800px; margin: 0 auto; display: flex; align-items: flex-end; gap: 8px;
+      background: var(--gray-50); border: 1.5px solid var(--gray-200); border-radius: var(--radius-md);
+      padding: 8px 12px; transition: border-color var(--transition);
     }
-    .chat-input-box:focus-within { border-color: var(--blue-400); background: var(--white); box-shadow: 0 0 0 3px rgba(59,126,245,.12); }
+    .chat-input-box:focus-within { border-color: var(--blue-400); background: var(--white); }
     .chat-textarea {
       flex: 1; border: none; outline: none; background: none; font-size: 14px; font-family: var(--font-body);
-      color: var(--gray-800); resize: none; max-height: 120px; min-height: 24px; line-height: 1.5;
+      color: var(--gray-800); resize: none; max-height: 100px; min-height: 24px; line-height: 1.4;
     }
     .chat-textarea::placeholder { color: var(--gray-400); }
     .chat-send-btn {
-      width: 36px; height: 36px; border-radius: 10px; background: var(--blue-500); color: white;
+      width: 36px; height: 36px; border-radius: 9px; background: var(--blue-500); color: white;
       border: none; cursor: pointer; display: flex; align-items: center; justify-content: center;
-      transition: all var(--transition); flex-shrink: 0; box-shadow: 0 2px 8px rgba(26,95,212,.3);
+      transition: all var(--transition); flex-shrink: 0;
     }
-    .chat-send-btn:hover { background: var(--blue-600); transform: translateY(-1px); }
-    .chat-send-btn:disabled { background: var(--gray-200); color: var(--gray-400); box-shadow: none; transform: none; }
+    .chat-send-btn:active { background: var(--blue-600); }
+    .chat-send-btn:disabled { background: var(--gray-200); color: var(--gray-400); }
 
-    /* Responsive */
-    @media (max-width: 768px) {
-      .conv-sidebar { display: none; }
-      .conv-sidebar.open { display: flex; position: absolute; inset: 0; z-index: 100; width: 100%; }
+    /* Bottom nav (mobile) */
+    .bottom-nav {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 100;
+      height: 60px; background: var(--white);
+      border-top: 1px solid var(--gray-100);
+      display: flex; align-items: stretch;
+    }
+    .bottom-nav-item {
+      flex: 1; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 3px;
+      font-size: 10px; font-weight: 600; color: var(--gray-400);
+      text-decoration: none; transition: color var(--transition);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .bottom-nav-item svg { width: 22px; height: 22px; }
+    .bottom-nav-item.active { color: var(--blue-500); }
+
+    /* Desktop layout overrides (≥1024px) */
+    @media (min-width: 1024px) {
+      .top-bar { display: none !important; }
+      .bottom-nav { display: none !important; }
+      .desktop-sidebar { display: flex !important; }
+      .chat-main { padding-top: 0; padding-bottom: 0; margin-left: 240px; }
+      .conv-sidebar {
+        position: relative !important; transform: none !important;
+        height: 100vh; box-shadow: none; border-right: 1px solid var(--gray-100);
+      }
+      .conv-overlay { display: none !important; }
+      .mobile-conv-toggle { display: none !important; }
+      .doc-result-box { flex-direction: row; align-items: center; justify-content: space-between; }
+      .chat-messages { padding: 24px; }
+      .chat-input-wrap { padding: 16px 24px; }
+    }
+
+    /* Mobile state for conv sidebar */
+    @media (max-width: 1023px) {
+      .desktop-sidebar { display: none !important; }
+      .conv-sidebar {
+        position: fixed; top: 0; left: 0; bottom: 0; width: 280px; z-index: 160;
+        transform: translateX(-100%);
+      }
+      .conv-sidebar.open { transform: translateX(0); }
+      .conv-overlay.open { opacity: 1; pointer-events: all; }
     }
   </style>
 </head>
 <body>
 
-  <div class="ai-layout">
-    <!-- Conversations Sidebar -->
-    <aside class="conv-sidebar" id="conv-sidebar">
-      <div class="conv-header">
-        <div class="conv-title">DocEase AI Chats</div>
-        <button class="new-conv-btn" onclick="createNewConversation()">
-          <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-          New Chat
+  <!-- Desktop sidebar -->
+  <aside class="desktop-sidebar" id="desktop-sidebar" style="display:none">
+    <div class="sidebar-brand">
+      <div class="sidebar-logo">DOCEASY</div>
+      <div class="sidebar-sub">↓ for abikaz</div>
+    </div>
+    <nav class="sidebar-nav" id="sidebar-nav-links"></nav>
+    <div class="sidebar-divider"></div>
+    <div class="sidebar-section-label">Quick Links</div>
+    <div class="sidebar-quick-links" id="sidebar-quick-links">
+      <div class="sidebar-empty">No quick links yet</div>
+    </div>
+  </aside>
+
+  <!-- Mobile Top Bar -->
+  <header class="top-bar">
+    <a href="/home.html" class="top-bar-back">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+    </a>
+    <div class="top-bar-info">
+      <div class="top-bar-title">DocEase AI</div>
+      <div class="top-bar-sub">Gemini Flash Lite</div>
+    </div>
+    <button class="top-bar-icon-btn mobile-conv-toggle" onclick="toggleConvSidebar()">
+      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+  </header>
+
+  <!-- Conversations Sidebar / Drawer & Overlay -->
+  <div class="conv-overlay" id="conv-overlay" onclick="toggleConvSidebar()"></div>
+  <aside class="conv-sidebar" id="conv-sidebar">
+    <div class="conv-header">
+      <div class="conv-title">AI Chats</div>
+      <button class="new-conv-btn" onclick="createNewConversation()">
+        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+        New Chat
+      </button>
+    </div>
+    <div class="conv-list" id="conv-list">
+      <div class="skeleton" style="height:44px;border-radius:10px"></div>
+      <div class="skeleton" style="height:44px;border-radius:10px"></div>
+    </div>
+  </aside>
+
+  <!-- Main Chat Panel -->
+  <main class="chat-main">
+    <div class="chat-messages" id="chat-messages">
+      <div class="message assistant">
+        <div class="msg-avatar">AI</div>
+        <div class="msg-content">
+          Hello! I am <strong>DocEase AI</strong>, your document automation assistant for Abikaz. I can help you find templates, inspect field attributes, and generate completed Word documents (.docx) instantly. What would you like to create today?
+        </div>
+      </div>
+    </div>
+
+    <div class="chat-input-wrap">
+      <div class="chat-input-box">
+        <textarea class="chat-textarea" id="chat-textarea" placeholder="Ask AI to find templates or create a document..." rows="1" onkeydown="handleKeydown(event)"></textarea>
+        <button class="chat-send-btn" id="send-btn" onclick="sendMessage()">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"/></svg>
         </button>
       </div>
-      <div class="conv-list" id="conv-list">
-        <div class="skeleton" style="height:44px;border-radius:10px"></div>
-        <div class="skeleton" style="height:44px;border-radius:10px"></div>
-      </div>
-    </aside>
+    </div>
+  </main>
 
-    <!-- Main Chat Panel -->
-    <main class="chat-main">
-      <header class="chat-header">
-        <div class="chat-header-info">
-          <button class="btn btn-ghost btn-sm" onclick="toggleConvSidebar()" style="display:none" id="sidebar-toggle-btn">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
-          </button>
-          <div class="chat-bot-avatar">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
-          </div>
-          <div>
-            <div class="chat-bot-name">DocEase AI</div>
-            <div class="chat-bot-status">Online (Gemini Flash Lite)</div>
-          </div>
-        </div>
-        <a href="/home.html" class="btn btn-ghost btn-sm">Exit to Home</a>
-      </header>
-
-      <div class="chat-messages" id="chat-messages">
-        <div class="message assistant">
-          <div class="msg-avatar">AI</div>
-          <div class="msg-content">
-            Hello! I am <strong>DocEase AI</strong>, your document automation assistant for Abikaz. I can help you find templates, inspect field attributes, and generate completed Word documents (.docx) instantly. What would you like to create today?
-          </div>
-        </div>
-      </div>
-
-      <div class="chat-input-wrap">
-        <div class="chat-input-box">
-          <textarea class="chat-textarea" id="chat-textarea" placeholder="Ask AI to find templates, inspect fields, or create a document..." rows="1" onkeydown="handleKeydown(event)"></textarea>
-          <button class="chat-send-btn" id="send-btn" onclick="sendMessage()">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"/></svg>
-          </button>
-        </div>
-      </div>
-    </main>
-  </div>
+  <!-- Mobile Bottom Nav -->
+  <nav class="bottom-nav">
+    <a href="/home.html" class="bottom-nav-item">
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+      Home
+    </a>
+    <a href="/templates.html" class="bottom-nav-item">
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/></svg>
+      Templates
+    </a>
+    <a href="/desk.html" class="bottom-nav-item">
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+      My Docs
+    </a>
+    <a href="/ai.html" class="bottom-nav-item active">
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+      DocEase AI
+    </a>
+  </nav>
 
   <div id="toast-container"></div>
   <script src="/config.js"></script>
@@ -230,6 +319,7 @@
         conversations.unshift(res.conversation);
         renderConversations();
         await selectConversation(res.conversation.id);
+        if (window.innerWidth < 1024) toggleConvSidebar();
       } catch {
         toast('Failed to create new chat', 'error');
       }
@@ -241,6 +331,10 @@
       try {
         const res = await request('GET', `/ai/conversations/${id}`);
         renderMessages(res.messages || []);
+        if (window.innerWidth < 1024) {
+          document.getElementById('conv-sidebar').classList.remove('open');
+          document.getElementById('conv-overlay').classList.remove('open');
+        }
       } catch {
         toast('Failed to load chat messages', 'error');
       }
@@ -303,7 +397,6 @@
               </div>
             </div>`;
         } else if (m.role === 'tool') {
-          // Render tool results if document created
           try {
             const resObj = typeof m.content === 'string' ? JSON.parse(m.content) : m.content;
             if (resObj && resObj.download_url) {
@@ -319,7 +412,7 @@
                       <div class="doc-result-actions">
                         <a href="${esc(resObj.download_url)}" class="btn btn-primary btn-sm" download>
                           <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                          Download .docx
+                          Download
                         </a>
                         <a href="${esc(resObj.view_url)}" class="btn btn-secondary btn-sm" target="_blank">View</a>
                       </div>
@@ -342,7 +435,6 @@
       textarea.value = '';
       textarea.style.height = 'auto';
 
-      // Append user message immediately to UI
       const container = document.getElementById('chat-messages');
       container.innerHTML += `
         <div class="message user">
@@ -352,7 +444,7 @@
         <div class="message assistant" id="typing-indicator">
           <div class="msg-avatar">AI</div>
           <div class="msg-content" style="color:var(--gray-400)">
-            <div class="spinner spinner-blue" style="width:16px;height:16px;display:inline-block;vertical-align:middle;margin-right:6px"></div> Thinking & calling tools...
+            <div class="spinner spinner-blue" style="width:14px;height:14px;display:inline-block;vertical-align:middle;margin-right:6px"></div> Thinking...
           </div>
         </div>
       `;
@@ -362,11 +454,10 @@
       sendBtn.disabled = true;
 
       try {
-        const res = await request('POST', `/ai/conversations/${currentConversationId}/messages`, { prompt });
-        // Reload conversation messages
+        await request('POST', `/ai/conversations/${currentConversationId}/messages`, { prompt });
         const convRes = await request('GET', `/ai/conversations/${currentConversationId}`);
         renderMessages(convRes.messages || []);
-        await loadConversations(); // refresh title if changed
+        await loadConversations();
       } catch (err) {
         document.getElementById('typing-indicator')?.remove();
         toast(err.message || 'AI request failed', 'error');
@@ -384,6 +475,7 @@
 
     function toggleConvSidebar() {
       document.getElementById('conv-sidebar').classList.toggle('open');
+      document.getElementById('conv-overlay').classList.toggle('open');
     }
 
     function esc(s) {
@@ -391,12 +483,31 @@
       return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
 
-    // Auto resize textarea
     const textarea = document.getElementById('chat-textarea');
     textarea.addEventListener('input', function() {
       this.style.height = 'auto';
       this.style.height = (this.scrollHeight) + 'px';
     });
+
+    // Desktop sidebar setup
+    (function() {
+      const s = document.getElementById('desktop-sidebar');
+      const nav = document.getElementById('sidebar-nav-links');
+      const page = window.location.pathname;
+      const links = [
+        { href: '/home.html', label: 'Home', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>' },
+        { href: '/templates.html', label: 'Templates', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/>' },
+        { href: '/desk.html', label: 'My Documents', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>' },
+        { href: '/ai.html', label: 'DocEase AI', active: true, icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>' },
+        { href: '/admin/', label: 'Admin', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>' },
+      ];
+      nav.innerHTML = links.map(l =>
+        `<a href="${l.href}" class="sidebar-nav-item ${l.active ? 'active' : ''}"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">${l.icon}</svg>${l.label}</a>`
+      ).join('');
+      function toggleSidebar() { s.style.display = window.innerWidth >= 1024 ? 'flex' : 'none'; }
+      toggleSidebar();
+      window.addEventListener('resize', toggleSidebar);
+    })();
 
     init();
   </script>
