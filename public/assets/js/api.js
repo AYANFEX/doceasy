@@ -1,5 +1,5 @@
 // ─── DOCEASY API Client ─────────────────────────────────────
-const API_BASE = "https://doceasy-production-f15d.up.railway.app";
+const API_BASE = "https://doceasy-production-f15d.up.railway.app/api";
 
 function getToken() { return localStorage.getItem('de_token'); }
 function setToken(t) { localStorage.setItem('de_token', t); }
