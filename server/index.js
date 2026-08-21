@@ -57,6 +57,7 @@ app.use('/api/admin',     require('./routes/admin'));
 app.use('/api/templates', require('./routes/templates'));
 app.use('/api/documents', require('./routes/documents'));
 app.use('/api/share',     require('./routes/share'));
+app.use('/api/ai',        require('./routes/ai'));
 
 // ─── Health check ────────────────────────────────────────────
 app.get('/api/health', (req, res) => res.json({ status: 'ok', app: 'DOCEASY' }));
