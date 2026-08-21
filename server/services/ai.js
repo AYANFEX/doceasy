@@ -194,83 +194,68 @@ async function processAiChat(conversationId, userPrompt, userId) {
 
   const fullContents = [systemInstruction, { role: 'model', parts: [{ text: 'Understood. I am DocEase AI, ready to assist with document creation and automation.' }] }, ...contents];
 
-  // 4. Gemini completion loop (handling tool calls)
-  let responseData = await callGemini(fullContents, toolDeclarations);
-  let candidate = responseData.candidates?.[0];
-  let contentParts = candidate?.content?.parts || [];
+  // 4. Iteration loop (up to 10 iterations) for automated tool chaining
+  let iterations = 0;
+  let maxIterations = 10;
+  let finalAnswer = '';
 
-  let assistantText = '';
-  let toolCallsList = [];
-  let toolResultsList = [];
+  while (iterations < maxIterations) {
+    iterations++;
+    const responseData = await callGemini(fullContents, toolDeclarations);
+    const candidate = responseData.candidates?.[0];
+    const contentParts = candidate?.content?.parts || [];
 
-  for (const part of contentParts) {
-    if (part.text) assistantText += part.text;
-    if (part.functionCall) {
-      toolCallsList.push(part.functionCall);
+    let assistantText = '';
+    let toolCallsList = [];
+
+    for (const part of contentParts) {
+      if (part.text) assistantText += part.text;
+      if (part.functionCall) {
+        toolCallsList.push(part.functionCall);
+      }
     }
-  }
 
-  if (toolCallsList.length > 0) {
-    const asstMsgId = uuidv4();
-    await run(
-      'INSERT INTO ai_messages (id, conversation_id, role, content, tool_calls) VALUES (?, ?, ?, ?, ?)',
-      [asstMsgId, conversationId, 'assistant', assistantText || null, JSON.stringify(toolCallsList)]
-    );
-
-    for (const call of toolCallsList) {
-      const toolResult = await executeTool(call.name, call.args, userId);
-      toolResultsList.push({ name: call.name, result: toolResult });
-
-      const toolMsgId = uuidv4();
+    if (toolCallsList.length > 0) {
+      const asstMsgId = uuidv4();
       await run(
-        'INSERT INTO ai_messages (id, conversation_id, role, content, tool_results) VALUES (?, ?, ?, ?, ?)',
-        [toolMsgId, conversationId, 'tool', JSON.stringify(toolResult), JSON.stringify({ name: call.name, result: toolResult })]
+        'INSERT INTO ai_messages (id, conversation_id, role, content, tool_calls) VALUES (?, ?, ?, ?, ?)',
+        [asstMsgId, conversationId, 'assistant', assistantText || null, JSON.stringify(toolCallsList)]
       );
+
+      fullContents.push({ role: 'model', parts: contentParts });
+
+      const toolResponseParts = [];
+
+      for (const call of toolCallsList) {
+        const toolResult = await executeTool(call.name, call.args, userId);
+        toolResponseParts.push({
+          functionResponse: { name: call.name, response: toolResult }
+        });
+
+        const toolMsgId = uuidv4();
+        await run(
+          'INSERT INTO ai_messages (id, conversation_id, role, content, tool_results) VALUES (?, ?, ?, ?, ?)',
+          [toolMsgId, conversationId, 'tool', JSON.stringify(toolResult), JSON.stringify({ name: call.name, result: toolResult })]
+        );
+      }
+
+      fullContents.push({ role: 'user', parts: toolResponseParts });
+    } else {
+      finalAnswer = assistantText;
+      const finalMsgId = uuidv4();
+      await run(
+        'INSERT INTO ai_messages (id, conversation_id, role, content) VALUES (?, ?, ?, ?)',
+        [finalMsgId, conversationId, 'assistant', finalAnswer || 'Document generated successfully!']
+      );
+      break;
     }
-
-    fullContents.push({ role: 'model', parts: contentParts });
-    const toolResponseParts = toolResultsList.map(tr => ({
-      functionResponse: { name: tr.name, response: tr.result }
-    }));
-    fullContents.push({ role: 'user', parts: toolResponseParts });
-
-    const secondResponseData = await callGemini(fullContents, toolDeclarations);
-    const secondCandidate = secondResponseData.candidates?.[0];
-    const secondParts = secondCandidate?.content?.parts || [];
-
-    let finalAnswer = '';
-    for (const part of secondParts) {
-      if (part.text) finalAnswer += part.text;
-    }
-
-    const finalMsgId = uuidv4();
-    await run(
-      'INSERT INTO ai_messages (id, conversation_id, role, content) VALUES (?, ?, ?, ?)',
-      [finalMsgId, conversationId, 'assistant', finalAnswer || 'Document generated successfully!']
-    );
-
-    await run("UPDATE ai_conversations SET updated_at = datetime('now') WHERE id = ?", [conversationId]);
-
-    return {
-      reply: finalAnswer || 'Document generated successfully!',
-      tool_calls: toolCallsList,
-      tool_results: toolResultsList
-    };
-  } else {
-    const asstMsgId = uuidv4();
-    await run(
-      'INSERT INTO ai_messages (id, conversation_id, role, content) VALUES (?, ?, ?, ?)',
-      [asstMsgId, conversationId, 'assistant', assistantText]
-    );
-
-    await run("UPDATE ai_conversations SET updated_at = datetime('now') WHERE id = ?", [conversationId]);
-
-    return {
-      reply: assistantText,
-      tool_calls: [],
-      tool_results: []
-    };
   }
+
+  await run("UPDATE ai_conversations SET updated_at = datetime('now') WHERE id = ?", [conversationId]);
+
+  return {
+    reply: finalAnswer || 'Document generated successfully!',
+  };
 }
 
 module.exports = { processAiChat };
