@@ -27,7 +27,7 @@ app.use(helmet({
   },
 }));
 app.use(cors({
-  origin: '*',
+  origin: 'https://abikaz.name.ng',
   methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
