@@ -1236,6 +1236,12 @@
       }
     }
 
+    function isBase64Signature(str) {
+      if (!str || typeof str !== 'string') return false;
+      const trimmed = str.trim();
+      return trimmed.length > 40 && !trimmed.includes(' ') && /^[A-Za-z0-9+/=]+$/.test(trimmed);
+    }
+
     // ─── Rendering Messages with Accumulation ───
     function renderMessages(messages) {
       const container = document.getElementById('messages-inner');
@@ -1299,7 +1305,7 @@
         }
 
         if (m.role === 'assistant') {
-          if (m.thought_signature) {
+          if (m.thought_signature && !isBase64Signature(m.thought_signature)) {
             activityBuffer.push({ type: 'thought', text: m.thought_signature });
           }
 
@@ -1495,11 +1501,13 @@
       const body = document.getElementById('summary-sheet-body');
       body.innerHTML = '';
 
-      entries.forEach((entry, i) => {
+      const validEntries = (entries || []).filter(e => e.type !== 'thought' || !isBase64Signature(e.text));
+
+      validEntries.forEach((entry, i) => {
         const item = document.createElement('div');
         item.className = 'summary-step-item';
 
-        const isLast = i === entries.length - 1;
+        const isLast = i === validEntries.length - 1;
         const icon = entry.type === 'thought' ? ICONS.thought : friendlyToolIcon(entry.tc?.name);
         const title = entry.type === 'thought' ? 'Reasoning & Strategic Planning' : friendlyToolLabel(entry.tc?.name, entry.tc?.args);
         const detailContent = entry.type === 'thought' ? entry.text : JSON.stringify({ args: entry.tc?.args, response: entry.result?.content || 'Done' }, null, 2);
