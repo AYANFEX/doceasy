@@ -1,6 +1,6 @@
 const { queryAll, queryOne, run } = require('./d1');
 const { generateDocument, buildImageFields } = require('./generator');
-const { upload: r2Upload, presignedUrl, imageKey, exists: r2Exists } = require('./r2');
+const { upload: r2Upload, download: r2Download, presignedUrl, imageKey, exists: r2Exists } = require('./r2');
 const { nextDocNumber } = require('./docNumber');
 const { log, Actions } = require('./activity');
 const { v4: uuidv4 } = require('uuid');
@@ -287,27 +287,23 @@ async function executeTool(name, args, userId, conversationId = null) {
 
       if (fieldVal && typeof fieldVal === 'string') {
         const trimmedVal = fieldVal.trim();
+        let imageBuffer = null;
+        let mimeType = 'image/jpeg';
+        let ext = 'jpg';
 
         // 1. Base64 data URI
         if (trimmedVal.startsWith('data:image/')) {
           try {
             const mimeMatch = trimmedVal.match(/^data:(image\/\w+);base64,/);
-            const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
-            const ext = mime.includes('png') ? 'png' : 'jpg';
+            mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+            ext = mimeType.includes('png') ? 'png' : 'jpg';
             const base64Data = trimmedVal.replace(/^data:image\/\w+;base64,/, '');
-            const buffer = Buffer.from(base64Data, 'base64');
-            const key = imageKey(docId, imgFieldDef.field_name, ext);
-            await r2Upload(key, buffer, mime);
-            await run(
-              `INSERT INTO document_images (id, document_id, field_name, r2_key) VALUES (?, ?, ?, ?)`,
-              [uuidv4(), docId, imgFieldDef.field_name, key]
-            );
-            insertedImageFields.add(imgFieldDef.field_name);
+            imageBuffer = Buffer.from(base64Data, 'base64');
           } catch (err) {
-            console.error(`[AI Tool] Error uploading base64 image for ${imgFieldDef.field_name}:`, err);
+            console.error(`[AI Tool] Error decoding base64 image for ${imgFieldDef.field_name}:`, err);
           }
         }
-        // 2. R2 URL (Cloudflare R2 private or public URL)
+        // 2. R2 URL (Cloudflare R2 private or presigned URL or direct key)
         else if (trimmedVal.includes('.r2.cloudflarestorage.com') || trimmedVal.includes('.r2.dev')) {
           try {
             const urlObj = new URL(trimmedVal);
@@ -316,22 +312,35 @@ async function executeTool(name, args, userId, conversationId = null) {
             if (r2Key.startsWith(`${bucketName}/`)) {
               r2Key = r2Key.substring(bucketName.length + 1);
             }
-            await run(
-              `INSERT INTO document_images (id, document_id, field_name, r2_key) VALUES (?, ?, ?, ?)`,
-              [uuidv4(), docId, imgFieldDef.field_name, r2Key]
-            );
-            insertedImageFields.add(imgFieldDef.field_name);
+
+            // Try direct S3 download from R2
+            try {
+              imageBuffer = await r2Download(r2Key);
+              ext = r2Key.split('.').pop().toLowerCase() || 'jpg';
+              mimeType = ext === 'png' ? 'image/png' : 'image/jpeg';
+            } catch (s3Err) {
+              // If S3 direct download fails, attempt HTTP fetch (in case presigned)
+              const fetchRes = await fetch(trimmedVal);
+              if (fetchRes.ok) {
+                const ab = await fetchRes.arrayBuffer();
+                imageBuffer = Buffer.from(ab);
+                mimeType = fetchRes.headers.get('content-type') || 'image/jpeg';
+                ext = mimeType.includes('png') ? 'png' : 'jpg';
+              }
+            }
           } catch (err) {
-            console.error(`[AI Tool] Error parsing R2 URL for ${imgFieldDef.field_name}:`, err);
+            console.error(`[AI Tool] Error processing R2 URL for ${imgFieldDef.field_name}:`, err);
           }
         }
         // 3. Raw R2 key (e.g. "uploads/...", "images/...")
         else if (!trimmedVal.startsWith('http://') && !trimmedVal.startsWith('https://')) {
-          await run(
-            `INSERT INTO document_images (id, document_id, field_name, r2_key) VALUES (?, ?, ?, ?)`,
-            [uuidv4(), docId, imgFieldDef.field_name, trimmedVal]
-          );
-          insertedImageFields.add(imgFieldDef.field_name);
+          try {
+            imageBuffer = await r2Download(trimmedVal);
+            ext = trimmedVal.split('.').pop().toLowerCase() || 'jpg';
+            mimeType = ext === 'png' ? 'image/png' : 'image/jpeg';
+          } catch (err) {
+            console.error(`[AI Tool] Error downloading raw R2 key for ${imgFieldDef.field_name}:`, err);
+          }
         }
         // 4. External HTTP/HTTPS image URL
         else if (trimmedVal.startsWith('http://') || trimmedVal.startsWith('https://')) {
@@ -339,19 +348,27 @@ async function executeTool(name, args, userId, conversationId = null) {
             const imgRes = await fetch(trimmedVal);
             if (imgRes.ok) {
               const ab = await imgRes.arrayBuffer();
-              const buffer = Buffer.from(ab);
-              const mime = imgRes.headers.get('content-type') || 'image/jpeg';
-              const ext = mime.includes('png') ? 'png' : 'jpg';
-              const key = imageKey(docId, imgFieldDef.field_name, ext);
-              await r2Upload(key, buffer, mime);
-              await run(
-                `INSERT INTO document_images (id, document_id, field_name, r2_key) VALUES (?, ?, ?, ?)`,
-                [uuidv4(), docId, imgFieldDef.field_name, key]
-              );
-              insertedImageFields.add(imgFieldDef.field_name);
+              imageBuffer = Buffer.from(ab);
+              mimeType = imgRes.headers.get('content-type') || 'image/jpeg';
+              ext = mimeType.includes('png') ? 'png' : 'jpg';
             }
           } catch (err) {
             console.error(`[AI Tool] Error fetching external image for ${imgFieldDef.field_name}:`, err);
+          }
+        }
+
+        // Save normalized image to R2 under this document's key
+        if (imageBuffer && imageBuffer.length > 0) {
+          try {
+            const key = imageKey(docId, imgFieldDef.field_name, ext);
+            await r2Upload(key, imageBuffer, mimeType);
+            await run(
+              `INSERT INTO document_images (id, document_id, field_name, r2_key) VALUES (?, ?, ?, ?)`,
+              [uuidv4(), docId, imgFieldDef.field_name, key]
+            );
+            insertedImageFields.add(imgFieldDef.field_name);
+          } catch (err) {
+            console.error(`[AI Tool] Error saving normalized image for ${imgFieldDef.field_name}:`, err);
           }
         }
       }
