@@ -18,13 +18,13 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc:     ["'self'"],
-      scriptSrc:      ["'self'", "'unsafe-inline'", "'unsafe-hashes'"],
+      scriptSrc:      ["'self'", "'unsafe-inline'", "'unsafe-hashes'", 'https://cdnjs.cloudflare.com'],
       scriptSrcAttr:  ["'unsafe-inline'"],
       styleSrc:       ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
       fontSrc:        ["'self'", 'https://fonts.gstatic.com'],
       imgSrc:         ["'self'", 'data:', 'blob:', '*.r2.cloudflarestorage.com'],
       connectSrc:     ["'self'", process.env.FRONTEND_URL || '*', '*.r2.cloudflarestorage.com'],
-      scriptSrcElem:  ["'self'", "'unsafe-inline'", 'https://static.cloudflareinsights.com'],
+      scriptSrcElem:  ["'self'", "'unsafe-inline'", 'https://static.cloudflareinsights.com', 'https://cdnjs.cloudflare.com'],
       workerSrc:      ["'self'", 'blob:'],
       objectSrc:      ["'none'"],
       upgradeInsecureRequests: [],
