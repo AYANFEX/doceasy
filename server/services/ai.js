@@ -6,22 +6,18 @@ const { v4: uuidv4 } = require('uuid');
 
 const PRIMARY_MODEL = process.env.GEMINI_PRIMARY_MODEL || 'gemini-3.5-flash-lite';
 const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.1-flash-lite';
+const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 
-async function callGemini(contents, tools = null, model = PRIMARY_MODEL) {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!apiKey) throw new Error('GEMINI_API_KEY is not configured in environment variables');
-
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-  
+async function callGeminiRaw(contents, tools = null, model = PRIMARY_MODEL, apiKey) {
+  const url = `${BASE_URL}/models/${model}:generateContent?key=${apiKey}`;
   const body = {
     contents,
     generationConfig: {
-      thinkingConfig: { includeThoughts: true }
+      thinkingConfig: { includeThoughts: true, thinkingLevel: 'high' }
     }
   };
-
   if (tools && tools.length > 0) {
-    body.tools = [{ functionDeclarations: tools }];
+    body.tools = tools;
   }
 
   const res = await fetch(url, {
@@ -32,16 +28,85 @@ async function callGemini(contents, tools = null, model = PRIMARY_MODEL) {
 
   if (!res.ok) {
     const errText = await res.text();
-    const status = res.status;
-    if ((status === 429 || status === 503) && model === PRIMARY_MODEL) {
-      console.warn(`[AI] Model ${PRIMARY_MODEL} returned ${status}. Falling back to ${FALLBACK_MODEL}...`);
-      return callGemini(contents, tools, FALLBACK_MODEL);
-    }
-    throw new Error(`Gemini API Error (${status}): ${errText}`);
+    const err = new Error(`Gemini API Error (${res.status}): ${errText}`);
+    err.status = res.status;
+    throw err;
   }
 
-  const data = await res.json();
-  return data;
+  return await res.json();
+}
+
+async function callGemini(contents, tools = null, model = PRIMARY_MODEL) {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (!apiKey) throw new Error('GEMINI_API_KEY is not configured in environment variables');
+
+  try {
+    return await callGeminiRaw(contents, tools, model, apiKey);
+  } catch (err) {
+    if ((err.status === 429 || err.status === 503) && model === PRIMARY_MODEL) {
+      console.warn(`[AI] Model ${PRIMARY_MODEL} returned ${err.status}. Falling back to ${FALLBACK_MODEL}...`);
+      return await callGeminiRaw(contents, tools, FALLBACK_MODEL, apiKey);
+    }
+    throw err;
+  }
+}
+
+function toGeminiContents(messages) {
+  return messages.map((m) => {
+    if (m.role === 'assistant' && m.tool_calls) {
+      let calls = [];
+      try { calls = typeof m.tool_calls === 'string' ? JSON.parse(m.tool_calls) : m.tool_calls; } catch {}
+      if (calls.length > 0) {
+        const tc = calls[0];
+        const part = { functionCall: { name: tc.name, args: tc.args || {} } };
+        if (tc.thoughtSignature) part.thoughtSignature = tc.thoughtSignature;
+        return { role: 'model', parts: [part] };
+      }
+    }
+    if (m.role === 'assistant') {
+      return { role: 'model', parts: [{ text: m.content || '' }] };
+    }
+    if (m.role === 'tool') {
+      let resObj = {};
+      try { resObj = typeof m.tool_results === 'string' ? JSON.parse(m.tool_results) : (m.tool_results || {}); } catch { resObj = { result: m.content }; }
+      return {
+        role: 'user',
+        parts: [{ functionResponse: { name: resObj.name || 'tool', response: { result: resObj.result || resObj } } }]
+      };
+    }
+
+    // user role
+    const parts = [];
+    if (m.content) parts.push({ text: m.content });
+    
+    if (m.attachments) {
+      const atts = typeof m.attachments === 'string' ? JSON.parse(m.attachments) : m.attachments;
+      if (Array.isArray(atts)) {
+        for (const att of atts) {
+          if (att.data) {
+            parts.push({
+              inlineData: {
+                mimeType: att.type || 'image/png',
+                data: att.data
+              }
+            });
+          }
+        }
+      }
+    }
+
+    if (parts.length === 0) parts.push({ text: '' });
+    return { role: 'user', parts };
+  });
+}
+
+function toGeminiTools(tools) {
+  if (!tools || tools.length === 0) return undefined;
+  return [{ function_declarations: tools.map(t => ({
+    name: t.name,
+    description: t.description,
+    parameters: t.parameters
+  })) }];
 }
 
 const toolDeclarations = [
@@ -153,81 +218,18 @@ async function executeTool(name, args, userId) {
 }
 
 async function processAiChat(conversationId, userPrompt, userId, uploadedFiles = []) {
-  // 1. Build user message parts (text + optional media files)
-  const userParts = [];
-  if (userPrompt) userParts.push({ text: userPrompt });
-
-  for (const file of uploadedFiles) {
-    if (file.buffer && file.mimetype) {
-      const b64Data = file.buffer.toString('base64');
-      userParts.push({
-        inlineData: {
-          mimeType: file.mimetype,
-          data: b64Data
-        }
-      });
-      // Also add text reference note for model clarity
-      userParts.push({ text: `[Attached media file: ${file.originalname || 'image'}, type: ${file.mimetype}]` });
-    }
-  }
+  const attachments = uploadedFiles.map(f => ({
+    name: f.originalname,
+    type: f.mimetype,
+    data: f.buffer.toString('base64')
+  }));
 
   const userMsgId = uuidv4();
   await run(
-    'INSERT INTO ai_messages (id, conversation_id, role, content) VALUES (?, ?, ?, ?)',
-    [userMsgId, conversationId, 'user', userPrompt || (uploadedFiles.length ? '[Uploaded media file]' : '')]
+    'INSERT INTO ai_messages (id, conversation_id, role, content, attachments) VALUES (?, ?, ?, ?, ?)',
+    [userMsgId, conversationId, 'user', userPrompt || (attachments.length ? '[Attached file]' : ''), JSON.stringify(attachments)]
   );
 
-  // 2. Fetch conversation history
-  const dbMessages = await queryAll(
-    'SELECT role, content, tool_calls, tool_results, thought_signature FROM ai_messages WHERE conversation_id = ? ORDER BY created_at ASC',
-    [conversationId]
-  );
-
-  // 3. Construct Gemini contents format
-  const contents = [];
-  for (const m of dbMessages) {
-    const role = m.role === 'user' ? 'user' : 'model';
-    const parts = [];
-    if (m.content) parts.push({ text: m.content });
-    if (m.tool_calls) {
-      try {
-        const calls = JSON.parse(m.tool_calls);
-        for (const call of calls) {
-          parts.push({ functionCall: { name: call.name, args: call.args } });
-        }
-      } catch {}
-    }
-    if (m.role === 'tool' && m.tool_results) {
-      try {
-        const res = JSON.parse(m.tool_results);
-        parts.push({ functionResponse: { name: res.name, response: res.result } });
-      } catch {}
-    }
-    if (m.thought_signature) {
-      parts.push({ thought: true, text: m.thought_signature });
-    }
-    if (parts.length > 0) {
-      contents.push({ role, parts });
-    }
-  }
-
-  const strictSystemInstruction = {
-    role: 'user',
-    parts: [{ text: `You are DocEase AI, an expert document automation assistant for Abikaz. 
-CRITICAL GUIDELINES:
-1. Every document you generate is highly sensitive to mistakes. Ensure to think through every detail extremely thoroughly.
-2. Read template field descriptions and requirements very carefully.
-3. ZERO ASSUMPTIONS: If a single field, value, or requirement is ambiguous, missing, or not provided well by the user, DO NOT assume or invent values. Point it out clearly and ask clarifying questions.
-4. Use your tools (list_templates, doc_attributes, create_document) proactively in an iterative chain to complete user requests accurately.` }]
-  };
-
-  const fullContents = [
-    strictSystemInstruction,
-    { role: 'model', parts: [{ text: 'Understood. I will think thoroughly through every detail, inspect template fields carefully, never assume or invent missing information without asking, and utilize my tools to automate document creation.' }] },
-    ...contents
-  ];
-
-  // 4. Multi-turn iteration loop (up to 10 iterations max) for automated tool chaining
   let iterations = 0;
   let maxIterations = 10;
   let finalAnswer = '';
@@ -235,61 +237,54 @@ CRITICAL GUIDELINES:
 
   while (iterations < maxIterations) {
     iterations++;
-    const responseData = await callGemini(fullContents, toolDeclarations);
+
+    const dbMessages = await queryAll(
+      'SELECT role, content, tool_calls, tool_results, thought_signature, attachments FROM ai_messages WHERE conversation_id = ? ORDER BY created_at ASC',
+      [conversationId]
+    );
+
+    const contents = toGeminiContents(dbMessages);
+    const tools = toGeminiTools(toolDeclarations);
+
+    const responseData = await callGemini(contents, tools, PRIMARY_MODEL);
     const candidate = responseData.candidates?.[0];
-    const contentParts = candidate?.content?.parts || [];
+    const parts = candidate?.content?.parts || [];
 
-    let assistantText = '';
-    let toolCallsList = [];
-    let turnThoughts = '';
-    let thoughtSig = '';
+    const textPart = parts.find((p) => p.text && !p.thought);
+    const thoughtParts = parts.filter((p) => p.thought && p.text);
+    const functionCallPart = parts.find((p) => p.functionCall);
 
-    for (const part of contentParts) {
-      if (part.thought || part.text && part.text.includes('[Thought]')) {
-        turnThoughts += (part.text || '');
-        accumulatedThoughts.push(part.text || '');
-      } else if (part.text) {
-        assistantText += part.text;
-      }
-      if (part.functionCall) {
-        toolCallsList.push(part.functionCall);
-      }
-      if (part.thoughtSignature) {
-        thoughtSig = part.thoughtSignature;
-      }
-    }
+    const turnThoughts = thoughtParts.length ? thoughtParts.map((p) => p.text).join('\n') : null;
+    if (turnThoughts) accumulatedThoughts.push(turnThoughts);
 
-    if (toolCallsList.length > 0) {
+    const assistantText = textPart?.text || '';
+
+    if (functionCallPart) {
+      const tc = {
+        name: functionCallPart.functionCall.name,
+        args: functionCallPart.functionCall.args || {},
+        thoughtSignature: functionCallPart.thoughtSignature || null
+      };
+
       const asstMsgId = uuidv4();
       await run(
         'INSERT INTO ai_messages (id, conversation_id, role, content, tool_calls, thought_signature) VALUES (?, ?, ?, ?, ?, ?)',
-        [asstMsgId, conversationId, 'assistant', assistantText || null, JSON.stringify(toolCallsList), thoughtSig || turnThoughts || null]
+        [asstMsgId, conversationId, 'assistant', assistantText || null, JSON.stringify([tc]), turnThoughts]
       );
 
-      fullContents.push({ role: 'model', parts: contentParts });
+      const toolResult = await executeTool(tc.name, tc.args, userId);
 
-      const toolResponseParts = [];
-
-      for (const call of toolCallsList) {
-        const toolResult = await executeTool(call.name, call.args, userId);
-        toolResponseParts.push({
-          functionResponse: { name: call.name, response: toolResult }
-        });
-
-        const toolMsgId = uuidv4();
-        await run(
-          'INSERT INTO ai_messages (id, conversation_id, role, content, tool_results) VALUES (?, ?, ?, ?, ?)',
-          [toolMsgId, conversationId, 'tool', JSON.stringify(toolResult), JSON.stringify({ name: call.name, result: toolResult })]
-        );
-      }
-
-      fullContents.push({ role: 'user', parts: toolResponseParts });
+      const toolMsgId = uuidv4();
+      await run(
+        'INSERT INTO ai_messages (id, conversation_id, role, content, tool_results) VALUES (?, ?, ?, ?, ?)',
+        [toolMsgId, conversationId, 'tool', JSON.stringify(toolResult), JSON.stringify({ name: tc.name, result: toolResult })]
+      );
     } else {
       finalAnswer = assistantText;
       const finalMsgId = uuidv4();
       await run(
         'INSERT INTO ai_messages (id, conversation_id, role, content, thought_signature) VALUES (?, ?, ?, ?, ?)',
-        [finalMsgId, conversationId, 'assistant', finalAnswer || 'Document generated successfully!', thoughtSig || turnThoughts || null]
+        [finalMsgId, conversationId, 'assistant', finalAnswer || 'Document generated successfully!', turnThoughts]
       );
       break;
     }
