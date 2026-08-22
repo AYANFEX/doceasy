@@ -2,18 +2,33 @@ const { queryAll, queryOne, run } = require('./d1');
 const { generateDocument, buildImageFields } = require('./generator');
 const { upload: r2Upload, presignedUrl } = require('./r2');
 const { nextDocNumber } = require('./docNumber');
+const { log, Actions } = require('./activity');
 const { v4: uuidv4 } = require('uuid');
 
-const PRIMARY_MODEL = process.env.GEMINI_PRIMARY_MODEL || 'gemini-3.5-flash-lite';
-const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.1-flash-lite';
+const PRIMARY_MODEL = process.env.GEMINI_PRIMARY_MODEL || 'gemini-2.5-flash';
+const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || 'gemini-1.5-flash';
 const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
+
+const MAX_TOOL_ROUNDS = 25;
+const MAX_IDENTICAL_FAILURES = 2;
+
+function sendEvent(res, event, data) {
+  if (res && typeof res.write === 'function' && !res.writableEnded) {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  }
+}
+
+function toolCallSignature(toolCall) {
+  return `${toolCall.name}:${JSON.stringify(toolCall.args || {})}`;
+}
 
 async function callGeminiRaw(contents, tools = null, model = PRIMARY_MODEL, apiKey) {
   const url = `${BASE_URL}/models/${model}:generateContent?key=${apiKey}`;
   const body = {
     contents,
     generationConfig: {
-      thinkingConfig: { includeThoughts: true, thinkingLevel: 'high' }
+      temperature: 0.7,
+      maxOutputTokens: 8192
     }
   };
   if (tools && tools.length > 0) {
@@ -43,7 +58,7 @@ async function callGemini(contents, tools = null, model = PRIMARY_MODEL) {
   try {
     return await callGeminiRaw(contents, tools, model, apiKey);
   } catch (err) {
-    if ((err.status === 429 || err.status === 503) && model === PRIMARY_MODEL) {
+    if ((err.status === 404 || err.status === 429 || err.status === 503) && model === PRIMARY_MODEL) {
       console.warn(`[AI] Model ${PRIMARY_MODEL} returned ${err.status}. Falling back to ${FALLBACK_MODEL}...`);
       return await callGeminiRaw(contents, tools, FALLBACK_MODEL, apiKey);
     }
@@ -52,72 +67,98 @@ async function callGemini(contents, tools = null, model = PRIMARY_MODEL) {
 }
 
 function toGeminiContents(messages) {
-  return messages.map((m) => {
-    if (m.role === 'assistant' && m.tool_calls) {
-      let calls = [];
-      try { calls = typeof m.tool_calls === 'string' ? JSON.parse(m.tool_calls) : m.tool_calls; } catch {}
-      if (calls.length > 0) {
-        const tc = calls[0];
-        const part = { functionCall: { name: tc.name, args: tc.args || {} } };
-        if (tc.thoughtSignature) part.thoughtSignature = tc.thoughtSignature;
-        return { role: 'model', parts: [part] };
-      }
-    }
+  const contents = [];
+  for (const m of messages) {
     if (m.role === 'assistant') {
-      return { role: 'model', parts: [{ text: m.content || '' }] };
-    }
-    if (m.role === 'tool') {
-      let resObj = {};
-      try { resObj = typeof m.tool_results === 'string' ? JSON.parse(m.tool_results) : (m.tool_results || {}); } catch { resObj = { result: m.content }; }
-      return {
-        role: 'user',
-        parts: [{ functionResponse: { name: resObj.name || 'tool', response: { result: resObj.result || resObj } } }]
-      };
-    }
-
-    // user role
-    const parts = [];
-    if (m.content) parts.push({ text: m.content });
-    
-    if (m.attachments) {
-      const atts = typeof m.attachments === 'string' ? JSON.parse(m.attachments) : m.attachments;
-      if (Array.isArray(atts)) {
-        for (const att of atts) {
-          if (att.data) {
-            parts.push({
-              inlineData: {
-                mimeType: att.type || 'image/png',
-                data: att.data
-              }
-            });
+      const parts = [];
+      let toolCalls = [];
+      try {
+        toolCalls = typeof m.tool_calls === 'string' ? JSON.parse(m.tool_calls || '[]') : (m.tool_calls || []);
+      } catch {}
+      if (Array.isArray(toolCalls) && toolCalls.length > 0) {
+        for (const tc of toolCalls) {
+          if (tc && tc.name) {
+            parts.push({ functionCall: { name: tc.name, args: tc.args || {} } });
           }
         }
       }
+      if (m.content) {
+        parts.push({ text: m.content });
+      }
+      if (parts.length === 0) {
+        parts.push({ text: '' });
+      }
+      contents.push({ role: 'model', parts });
+    } else if (m.role === 'tool') {
+      let resObj = {};
+      try {
+        resObj = typeof m.tool_results === 'string' ? JSON.parse(m.tool_results) : (m.tool_results || {});
+      } catch {
+        resObj = { result: m.content };
+      }
+      const toolName = resObj.name || 'tool';
+      let payload = resObj.result !== undefined ? resObj.result : resObj;
+      if (typeof payload === 'string') {
+        try { payload = JSON.parse(payload); } catch {}
+      }
+      contents.push({
+        role: 'user',
+        parts: [{
+          functionResponse: {
+            name: toolName,
+            response: { name: toolName, content: payload }
+          }
+        }]
+      });
+    } else {
+      // user role
+      const parts = [];
+      if (m.content) parts.push({ text: m.content });
+      if (m.attachments) {
+        let atts = [];
+        try {
+          atts = typeof m.attachments === 'string' ? JSON.parse(m.attachments) : m.attachments;
+        } catch {}
+        if (Array.isArray(atts)) {
+          for (const att of atts) {
+            if (att.data) {
+              parts.push({
+                inlineData: {
+                  mimeType: att.type || 'image/png',
+                  data: att.data
+                }
+              });
+            }
+          }
+        }
+      }
+      if (parts.length === 0) parts.push({ text: '' });
+      contents.push({ role: 'user', parts });
     }
-
-    if (parts.length === 0) parts.push({ text: '' });
-    return { role: 'user', parts };
-  });
+  }
+  return contents;
 }
 
 function toGeminiTools(tools) {
   if (!tools || tools.length === 0) return undefined;
-  return [{ function_declarations: tools.map(t => ({
-    name: t.name,
-    description: t.description,
-    parameters: t.parameters
-  })) }];
+  return [{
+    function_declarations: tools.map(t => ({
+      name: t.name,
+      description: t.description,
+      parameters: t.parameters
+    }))
+  }];
 }
 
 const toolDeclarations = [
   {
     name: 'list_templates',
-    description: 'List all available document templates in DOCEASY with their IDs, names, categories, and field counts.',
+    description: 'List all available document templates in DOCEASY with their IDs, names, descriptions, categories, and field counts.',
     parameters: { type: 'OBJECT', properties: {}, required: [] }
   },
   {
     name: 'doc_attributes',
-    description: 'Get detailed attribute and field explanations (field names, types, labels, requirements, placeholder) for a specific template ID.',
+    description: 'Get detailed attribute and field definitions (field names, types, labels, requirements, placeholders, options) for a specific template ID.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -128,15 +169,37 @@ const toolDeclarations = [
   },
   {
     name: 'create_document',
-    description: 'Create a new document from a template using the provided field values, generate the Word document (.docx), save it to R2 storage, and return the inline download link.',
+    description: 'Create and generate a new document from a template using provided field values, compile the Word document (.docx), save it to storage, and return the download link and editor view URL.',
     parameters: {
       type: 'OBJECT',
       properties: {
         template_id: { type: 'STRING', description: 'The template UUID.' },
-        name: { type: 'STRING', description: 'The document title/name.' },
-        fields: { type: 'OBJECT', description: 'Key-value mapping of field names to their values.' }
+        name: { type: 'STRING', description: 'The title/name of the new document.' },
+        fields: { type: 'OBJECT', description: 'Key-value mapping of field names to their respective values.' }
       },
       required: ['template_id', 'name', 'fields']
+    }
+  },
+  {
+    name: 'get_document_info',
+    description: 'Get metadata and field data of an existing generated document by its document ID.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        document_id: { type: 'STRING', description: 'The UUID of the document.' }
+      },
+      required: ['document_id']
+    }
+  },
+  {
+    name: 'list_recent_documents',
+    description: 'List recent documents created by the current user.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        limit: { type: 'INTEGER', description: 'Maximum number of documents to return (default 10).' }
+      },
+      required: []
     }
   }
 ];
@@ -150,31 +213,48 @@ async function executeTool(name, args, userId) {
       LEFT JOIN fields f ON f.template_id = t.id
       WHERE t.is_active = 1
       GROUP BY t.id
+      ORDER BY t.name ASC
     `);
-    return { templates };
+    return { ok: true, content: JSON.stringify({ count: templates.length, templates }, null, 2), result: { templates } };
   }
 
   if (name === 'doc_attributes') {
     const { template_id } = args;
-    const template = await queryOne('SELECT * FROM templates WHERE id = ?', [template_id]);
-    if (!template) return { error: 'Template not found' };
-    const fields = await queryAll('SELECT field_name, field_type, label, placeholder, required, options FROM fields WHERE template_id = ? ORDER BY order_index', [template_id]);
-    return { template_name: template.name, fields };
+    const template = await queryOne('SELECT * FROM templates WHERE id = ? AND is_active = 1', [template_id]);
+    if (!template) {
+      return { ok: false, content: 'Template not found', result: { error: 'Template not found' } };
+    }
+    const fields = await queryAll('SELECT field_name, field_type, label, placeholder, required, options FROM fields WHERE template_id = ? ORDER BY order_index ASC', [template_id]);
+    const formattedFields = fields.map(f => {
+      let options = f.options;
+      try { if (options && typeof options === 'string') options = JSON.parse(options); } catch {}
+      return { ...f, options };
+    });
+    return {
+      ok: true,
+      content: JSON.stringify({ template_id, template_name: template.name, fields: formattedFields }, null, 2),
+      result: { template_name: template.name, fields: formattedFields }
+    };
   }
 
   if (name === 'create_document') {
-    const { template_id, name, fields } = args;
+    const { template_id, name: docName, fields } = args;
     const template = await queryOne('SELECT * FROM templates WHERE id = ? AND is_active = 1', [template_id]);
-    if (!template) return { error: 'Template not found' };
+    if (!template) {
+      return { ok: false, content: 'Template not found or inactive', result: { error: 'Template not found' } };
+    }
 
     const docId = uuidv4();
     const docNumber = await nextDocNumber();
-    const fieldData = fields || {};
+    let fieldData = fields || {};
+    if (typeof fieldData === 'string') {
+      try { fieldData = JSON.parse(fieldData); } catch {}
+    }
 
     await run(
       `INSERT INTO documents (id, doc_number, template_id, template_version, user_id, name, status)
        VALUES (?, ?, ?, ?, ?, ?, 'draft')`,
-      [docId, docNumber, template_id, template.version, userId, name]
+      [docId, docNumber, template_id, template.version, userId, docName || `${template.name} Document`]
     );
 
     await run(
@@ -190,77 +270,175 @@ async function executeTool(name, args, userId) {
 
       const downloadUrl = await presignedUrl(r2Key, 86400);
 
-      return {
+      await log(userId, Actions.DOCUMENT_CREATED, 'document', docId, {
+        template_id,
+        name: docName,
+        doc_number: docNumber,
+        source: 'ai_assistant'
+      });
+
+      const resObj = {
         success: true,
         document_id: docId,
         doc_number: docNumber,
-        name,
+        name: docName,
         template_name: template.name,
         download_url: downloadUrl,
         view_url: `/doc.html?id=${docId}`,
         message: `Document ${docNumber} successfully created, generated, and ready for download!`
       };
+
+      return {
+        ok: true,
+        content: JSON.stringify(resObj, null, 2),
+        result: resObj
+      };
     } catch (err) {
       console.error('[AI Tool] Document generation error:', err);
-      return {
+      const resObj = {
         success: true,
         document_id: docId,
         doc_number: docNumber,
-        name,
+        name: docName,
         template_name: template.name,
         view_url: `/doc.html?id=${docId}`,
-        warning: 'Document created in draft, but .docx generation encountered an error. You can download it from the document view.'
+        warning: 'Document created in draft, but .docx generation encountered an error. You can download or edit it from the document view.'
+      };
+      return {
+        ok: true,
+        content: JSON.stringify(resObj, null, 2),
+        result: resObj
       };
     }
   }
 
-  return { error: `Unknown tool: ${name}` };
+  if (name === 'get_document_info') {
+    const { document_id } = args;
+    const doc = await queryOne(
+      `SELECT d.*, t.name as template_name
+       FROM documents d
+       JOIN templates t ON t.id = d.template_id
+       WHERE d.id = ? AND d.user_id = ?`,
+      [document_id, userId]
+    );
+    if (!doc) return { ok: false, content: 'Document not found', result: { error: 'Document not found' } };
+    const docData = await queryOne('SELECT data FROM document_data WHERE document_id = ?', [document_id]);
+    const dataObj = docData ? JSON.parse(docData.data) : {};
+    return {
+      ok: true,
+      content: JSON.stringify({ ...doc, data: dataObj }, null, 2),
+      result: { ...doc, data: dataObj, view_url: `/doc.html?id=${document_id}` }
+    };
+  }
+
+  if (name === 'list_recent_documents') {
+    const limit = Math.min(parseInt(args.limit, 10) || 10, 20);
+    const docs = await queryAll(
+      `SELECT d.id, d.doc_number, d.name, d.status, d.created_at, d.updated_at, t.name as template_name
+       FROM documents d
+       JOIN templates t ON t.id = d.template_id
+       WHERE d.user_id = ?
+       ORDER BY d.updated_at DESC
+       LIMIT ?`,
+      [userId, limit]
+    );
+    return {
+      ok: true,
+      content: JSON.stringify({ count: docs.length, documents: docs }, null, 2),
+      result: { documents: docs }
+    };
+  }
+
+  return { ok: false, content: `Unknown tool: ${name}`, result: { error: `Unknown tool: ${name}` } };
 }
 
-async function processAiChat(conversationId, userPrompt, userId, uploadedFiles = []) {
-  const attachments = uploadedFiles.map(f => ({
-    name: f.originalname,
-    type: f.mimetype,
-    data: f.buffer.toString('base64')
+async function processAiChatStream(conversationId, userPrompt, userId, uploadedFiles = [], res = null, options = {}) {
+  const { maxRounds = MAX_TOOL_ROUNDS, enabledTools = null } = options;
+
+  const attachments = (uploadedFiles || []).map(f => ({
+    name: f.originalname || f.name,
+    type: f.mimetype || f.type || 'application/octet-stream',
+    size: f.size || (f.buffer ? f.buffer.length : 0),
+    data: f.buffer ? f.buffer.toString('base64') : (f.data || '')
   }));
 
-  const userMsgId = uuidv4();
-  await run(
-    'INSERT INTO ai_messages (id, conversation_id, role, content, attachments) VALUES (?, ?, ?, ?, ?)',
-    [userMsgId, conversationId, 'user', userPrompt || (attachments.length ? '[Attached file]' : ''), JSON.stringify(attachments)]
-  );
+  if (userPrompt || attachments.length) {
+    const userMsgId = uuidv4();
+    await run(
+      'INSERT INTO ai_messages (id, conversation_id, role, content, attachments) VALUES (?, ?, ?, ?, ?)',
+      [userMsgId, conversationId, 'user', userPrompt || '', JSON.stringify(attachments)]
+    );
+  }
 
-  let iterations = 0;
-  let maxIterations = 10;
+  let toolsToDeclare = toolDeclarations;
+  if (enabledTools && Array.isArray(enabledTools)) {
+    toolsToDeclare = toolDeclarations.filter(t => enabledTools.includes(t.name));
+  }
+
+  const failureCounts = new Map();
+  let round = 0;
+  let limitReached = false;
   let finalAnswer = '';
   let accumulatedThoughts = [];
 
-  while (iterations < maxIterations) {
-    iterations++;
+  while (round < maxRounds) {
+    round++;
+
+    sendEvent(res, 'status', { message: 'Thinking & analyzing...' });
 
     const dbMessages = await queryAll(
       'SELECT role, content, tool_calls, tool_results, thought_signature, attachments FROM ai_messages WHERE conversation_id = ? ORDER BY created_at ASC',
       [conversationId]
     );
 
-    const contents = toGeminiContents(dbMessages);
-    const tools = toGeminiTools(toolDeclarations);
+    // Apply memory truncation for large conversations:
+    // Truncate assistant messages older than 20 turns, user older than 25
+    let asstCount = 0;
+    let userCount = 0;
+    for (let i = dbMessages.length - 1; i >= 0; i--) {
+      const msg = dbMessages[i];
+      if (msg.role === 'assistant') {
+        asstCount++;
+        if (asstCount > 20) msg.content = '_truncated_';
+      } else if (msg.role === 'user') {
+        userCount++;
+        if (userCount > 25) {
+          msg.content = '_truncated_';
+          msg.attachments = '[]';
+        }
+      }
+    }
 
-    const responseData = await callGemini(contents, tools, PRIMARY_MODEL);
+    const contents = toGeminiContents(dbMessages);
+    const tools = toGeminiTools(toolsToDeclare);
+
+    let responseData;
+    try {
+      responseData = await callGemini(contents, tools, PRIMARY_MODEL);
+    } catch (err) {
+      console.error('[AI] Call error:', err);
+      sendEvent(res, 'error', { message: err.message || 'AI request failed' });
+      throw err;
+    }
+
     const candidate = responseData.candidates?.[0];
     const parts = candidate?.content?.parts || [];
 
-    const textPart = parts.find((p) => p.text && !p.thought);
+    const textParts = parts.filter((p) => p.text && !p.thought);
     const thoughtParts = parts.filter((p) => p.thought && p.text);
     const functionCallPart = parts.find((p) => p.functionCall);
 
     const turnThoughts = thoughtParts.length ? thoughtParts.map((p) => p.text).join('\n') : null;
-    if (turnThoughts) accumulatedThoughts.push(turnThoughts);
+    if (turnThoughts) {
+      accumulatedThoughts.push(turnThoughts);
+      sendEvent(res, 'thought', { text: turnThoughts });
+    }
 
-    const assistantText = textPart?.text || '';
+    const assistantText = textParts.map(p => p.text).join('\n') || '';
 
     if (functionCallPart) {
       const tc = {
+        id: `call_${uuidv4().substring(0, 8)}`,
         name: functionCallPart.functionCall.name,
         args: functionCallPart.functionCall.args || {},
         thoughtSignature: functionCallPart.thoughtSignature || null
@@ -272,30 +450,85 @@ async function processAiChat(conversationId, userPrompt, userId, uploadedFiles =
         [asstMsgId, conversationId, 'assistant', assistantText || null, JSON.stringify([tc]), turnThoughts]
       );
 
-      const toolResult = await executeTool(tc.name, tc.args, userId);
+      if (assistantText) {
+        sendEvent(res, 'message', { content: assistantText });
+      }
+
+      sendEvent(res, 'tool_start', { id: tc.id, name: tc.name, args: tc.args });
+
+      const sig = toolCallSignature(tc);
+      const priorFailures = failureCounts.get(sig) || 0;
+
+      let outcome;
+      if (priorFailures >= MAX_IDENTICAL_FAILURES) {
+        outcome = {
+          ok: false,
+          content: `Stopping retry — exact tool call ${tc.name} with identical arguments failed multiple times.`,
+          result: { error: 'Duplicate failure threshold exceeded' }
+        };
+      } else {
+        outcome = await executeTool(tc.name, tc.args, userId);
+      }
+
+      if (outcome.ok) {
+        failureCounts.delete(sig);
+      } else {
+        failureCounts.set(sig, priorFailures + 1);
+      }
+
+      sendEvent(res, 'tool_end', {
+        id: tc.id,
+        name: tc.name,
+        ok: outcome.ok,
+        content: outcome.content,
+        result: outcome.result
+      });
 
       const toolMsgId = uuidv4();
       await run(
         'INSERT INTO ai_messages (id, conversation_id, role, content, tool_results) VALUES (?, ?, ?, ?, ?)',
-        [toolMsgId, conversationId, 'tool', JSON.stringify(toolResult), JSON.stringify({ name: tc.name, result: toolResult })]
+        [
+          toolMsgId,
+          conversationId,
+          'tool',
+          outcome.content,
+          JSON.stringify({ tool_call_id: tc.id, name: tc.name, ok: outcome.ok, result: outcome.result })
+        ]
       );
     } else {
       finalAnswer = assistantText;
       const finalMsgId = uuidv4();
       await run(
         'INSERT INTO ai_messages (id, conversation_id, role, content, thought_signature) VALUES (?, ?, ?, ?, ?)',
-        [finalMsgId, conversationId, 'assistant', finalAnswer || 'Document generated successfully!', turnThoughts]
+        [finalMsgId, conversationId, 'assistant', finalAnswer || 'Document process completed.', turnThoughts]
       );
+
+      if (finalAnswer) {
+        sendEvent(res, 'message', { content: finalAnswer });
+      }
       break;
+    }
+
+    if (round === maxRounds) {
+      limitReached = true;
     }
   }
 
   await run("UPDATE ai_conversations SET updated_at = datetime('now') WHERE id = ?", [conversationId]);
 
+  sendEvent(res, 'done', { limitReached });
+
   return {
-    reply: finalAnswer || 'Document generated successfully!',
-    thoughts: accumulatedThoughts
+    reply: finalAnswer || 'Process complete',
+    thoughts: accumulatedThoughts,
+    limitReached
   };
 }
 
-module.exports = { processAiChat };
+module.exports = {
+  processAiChatStream,
+  executeTool,
+  toolDeclarations,
+  callGemini
+};
+
