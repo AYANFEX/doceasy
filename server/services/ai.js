@@ -77,7 +77,12 @@ function toGeminiContents(messages) {
       if (Array.isArray(toolCalls) && toolCalls.length > 0) {
         for (const tc of toolCalls) {
           if (tc && tc.name) {
-            parts.push({ functionCall: { name: tc.name, args: tc.args || {} } });
+            const part = { functionCall: { name: tc.name, args: tc.args || {} } };
+            const sig = tc.thoughtSignature || tc.thought_signature || m.thought_signature;
+            if (sig) {
+              part.thoughtSignature = sig;
+            }
+            parts.push(part);
           }
         }
       }
@@ -436,17 +441,18 @@ async function processAiChatStream(conversationId, userPrompt, userId, uploadedF
     const assistantText = textParts.map(p => p.text).join('\n') || '';
 
     if (functionCallPart) {
+      const thoughtSig = functionCallPart.thoughtSignature || functionCallPart.thought_signature || candidate?.thoughtSignature || null;
       const tc = {
         id: `call_${uuidv4().substring(0, 8)}`,
         name: functionCallPart.functionCall.name,
         args: functionCallPart.functionCall.args || {},
-        thoughtSignature: functionCallPart.thoughtSignature || null
+        thoughtSignature: thoughtSig
       };
 
       const asstMsgId = uuidv4();
       await run(
         'INSERT INTO ai_messages (id, conversation_id, role, content, tool_calls, thought_signature) VALUES (?, ?, ?, ?, ?, ?)',
-        [asstMsgId, conversationId, 'assistant', assistantText || null, JSON.stringify([tc]), turnThoughts]
+        [asstMsgId, conversationId, 'assistant', assistantText || null, JSON.stringify([tc]), thoughtSig || turnThoughts]
       );
 
       if (assistantText) {
