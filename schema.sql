@@ -150,6 +150,7 @@ CREATE TABLE IF NOT EXISTS ai_messages (
   tool_calls TEXT, -- JSON
   tool_results TEXT, -- JSON
   thought_signature TEXT, -- Encrypted thought signature for Gemini continuity
+  attachments TEXT, -- JSON
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
