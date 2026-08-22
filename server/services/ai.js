@@ -13,7 +13,13 @@ async function callGemini(contents, tools = null, model = PRIMARY_MODEL) {
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
   
-  const body = { contents };
+  const body = {
+    contents,
+    generationConfig: {
+      thinkingConfig: { includeThoughts: true }
+    }
+  };
+
   if (tools && tools.length > 0) {
     body.tools = [{ functionDeclarations: tools }];
   }
@@ -46,7 +52,7 @@ const toolDeclarations = [
   },
   {
     name: 'doc_attributes',
-    description: 'Get detailed attribute and field explanations (field names, types, labels, requirements) for a specific template ID.',
+    description: 'Get detailed attribute and field explanations (field names, types, labels, requirements, placeholder) for a specific template ID.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -100,7 +106,6 @@ async function executeTool(name, args, userId) {
     const docNumber = await nextDocNumber();
     const fieldData = fields || {};
 
-    // Save document in D1
     await run(
       `INSERT INTO documents (id, doc_number, template_id, template_version, user_id, name, status)
        VALUES (?, ?, ?, ?, ?, ?, 'draft')`,
@@ -112,14 +117,13 @@ async function executeTool(name, args, userId) {
       [uuidv4(), docId, JSON.stringify(fieldData)]
     );
 
-    // Generate .docx and save to R2
     try {
       const imageFields = await buildImageFields(template_id, docId);
       const buffer = await generateDocument(template.r2_key, fieldData, imageFields);
       const r2Key = `generated/${docId}.docx`;
       await r2Upload(r2Key, buffer, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
 
-      const downloadUrl = await presignedUrl(r2Key, 86400); // 24 hours
+      const downloadUrl = await presignedUrl(r2Key, 86400);
 
       return {
         success: true,
@@ -129,7 +133,7 @@ async function executeTool(name, args, userId) {
         template_name: template.name,
         download_url: downloadUrl,
         view_url: `/doc.html?id=${docId}`,
-        message: `Document ${docNumber} successfully created and generated!`
+        message: `Document ${docNumber} successfully created, generated, and ready for download!`
       };
     } catch (err) {
       console.error('[AI Tool] Document generation error:', err);
@@ -148,17 +152,34 @@ async function executeTool(name, args, userId) {
   return { error: `Unknown tool: ${name}` };
 }
 
-async function processAiChat(conversationId, userPrompt, userId) {
-  // 1. Save user message to D1
+async function processAiChat(conversationId, userPrompt, userId, uploadedFiles = []) {
+  // 1. Build user message parts (text + optional media files)
+  const userParts = [];
+  if (userPrompt) userParts.push({ text: userPrompt });
+
+  for (const file of uploadedFiles) {
+    if (file.buffer && file.mimetype) {
+      const b64Data = file.buffer.toString('base64');
+      userParts.push({
+        inlineData: {
+          mimeType: file.mimetype,
+          data: b64Data
+        }
+      });
+      // Also add text reference note for model clarity
+      userParts.push({ text: `[Attached media file: ${file.originalname || 'image'}, type: ${file.mimetype}]` });
+    }
+  }
+
   const userMsgId = uuidv4();
   await run(
     'INSERT INTO ai_messages (id, conversation_id, role, content) VALUES (?, ?, ?, ?)',
-    [userMsgId, conversationId, 'user', userPrompt]
+    [userMsgId, conversationId, 'user', userPrompt || (uploadedFiles.length ? '[Uploaded media file]' : '')]
   );
 
-  // 2. Fetch all messages for conversation history
+  // 2. Fetch conversation history
   const dbMessages = await queryAll(
-    'SELECT role, content, tool_calls, tool_results FROM ai_messages WHERE conversation_id = ? ORDER BY created_at ASC',
+    'SELECT role, content, tool_calls, tool_results, thought_signature FROM ai_messages WHERE conversation_id = ? ORDER BY created_at ASC',
     [conversationId]
   );
 
@@ -182,22 +203,35 @@ async function processAiChat(conversationId, userPrompt, userId) {
         parts.push({ functionResponse: { name: res.name, response: res.result } });
       } catch {}
     }
+    if (m.thought_signature) {
+      parts.push({ thought: true, text: m.thought_signature });
+    }
     if (parts.length > 0) {
       contents.push({ role, parts });
     }
   }
 
-  const systemInstruction = {
+  const strictSystemInstruction = {
     role: 'user',
-    parts: [{ text: `You are DocEase AI, an expert document automation assistant for Abikaz. You help users find templates, inspect fields, and create documents effortlessly using your available tools. When a user asks to create a document, use list_templates to find the right template, doc_attributes if needed to check fields, and then create_document to generate the document and provide the inline download link.` }]
+    parts: [{ text: `You are DocEase AI, an expert document automation assistant for Abikaz. 
+CRITICAL GUIDELINES:
+1. Every document you generate is highly sensitive to mistakes. Ensure to think through every detail extremely thoroughly.
+2. Read template field descriptions and requirements very carefully.
+3. ZERO ASSUMPTIONS: If a single field, value, or requirement is ambiguous, missing, or not provided well by the user, DO NOT assume or invent values. Point it out clearly and ask clarifying questions.
+4. Use your tools (list_templates, doc_attributes, create_document) proactively in an iterative chain to complete user requests accurately.` }]
   };
 
-  const fullContents = [systemInstruction, { role: 'model', parts: [{ text: 'Understood. I am DocEase AI, ready to assist with document creation and automation.' }] }, ...contents];
+  const fullContents = [
+    strictSystemInstruction,
+    { role: 'model', parts: [{ text: 'Understood. I will think thoroughly through every detail, inspect template fields carefully, never assume or invent missing information without asking, and utilize my tools to automate document creation.' }] },
+    ...contents
+  ];
 
-  // 4. Iteration loop (up to 10 iterations) for automated tool chaining
+  // 4. Multi-turn iteration loop (up to 10 iterations max) for automated tool chaining
   let iterations = 0;
   let maxIterations = 10;
   let finalAnswer = '';
+  let accumulatedThoughts = [];
 
   while (iterations < maxIterations) {
     iterations++;
@@ -207,19 +241,29 @@ async function processAiChat(conversationId, userPrompt, userId) {
 
     let assistantText = '';
     let toolCallsList = [];
+    let turnThoughts = '';
+    let thoughtSig = '';
 
     for (const part of contentParts) {
-      if (part.text) assistantText += part.text;
+      if (part.thought || part.text && part.text.includes('[Thought]')) {
+        turnThoughts += (part.text || '');
+        accumulatedThoughts.push(part.text || '');
+      } else if (part.text) {
+        assistantText += part.text;
+      }
       if (part.functionCall) {
         toolCallsList.push(part.functionCall);
+      }
+      if (part.thoughtSignature) {
+        thoughtSig = part.thoughtSignature;
       }
     }
 
     if (toolCallsList.length > 0) {
       const asstMsgId = uuidv4();
       await run(
-        'INSERT INTO ai_messages (id, conversation_id, role, content, tool_calls) VALUES (?, ?, ?, ?, ?)',
-        [asstMsgId, conversationId, 'assistant', assistantText || null, JSON.stringify(toolCallsList)]
+        'INSERT INTO ai_messages (id, conversation_id, role, content, tool_calls, thought_signature) VALUES (?, ?, ?, ?, ?, ?)',
+        [asstMsgId, conversationId, 'assistant', assistantText || null, JSON.stringify(toolCallsList), thoughtSig || turnThoughts || null]
       );
 
       fullContents.push({ role: 'model', parts: contentParts });
@@ -244,8 +288,8 @@ async function processAiChat(conversationId, userPrompt, userId) {
       finalAnswer = assistantText;
       const finalMsgId = uuidv4();
       await run(
-        'INSERT INTO ai_messages (id, conversation_id, role, content) VALUES (?, ?, ?, ?)',
-        [finalMsgId, conversationId, 'assistant', finalAnswer || 'Document generated successfully!']
+        'INSERT INTO ai_messages (id, conversation_id, role, content, thought_signature) VALUES (?, ?, ?, ?, ?)',
+        [finalMsgId, conversationId, 'assistant', finalAnswer || 'Document generated successfully!', thoughtSig || turnThoughts || null]
       );
       break;
     }
@@ -255,6 +299,7 @@ async function processAiChat(conversationId, userPrompt, userId) {
 
   return {
     reply: finalAnswer || 'Document generated successfully!',
+    thoughts: accumulatedThoughts
   };
 }
 
