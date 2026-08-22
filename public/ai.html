@@ -298,36 +298,94 @@
       width: 100%;
     }
 
-    /* Markdown Styles */
-    .md-text { font-family: var(--font-body); }
+    /* ─── Markdown Elements Rendered Inside Assistant Messages ─── */
+    .md-text { font-family: var(--font-body); font-size: 14.5px; line-height: 1.65; word-break: break-word; }
+    .md-text > *:first-child { margin-top: 0; }
+    .md-text > *:last-child { margin-bottom: 0; }
     .md-text h1, .md-text h2, .md-text h3, .md-text h4 {
       font-family: var(--font-display);
       font-weight: 700;
+      line-height: 1.3;
       color: var(--gray-900);
-      margin: 12px 0 6px;
+      margin: 16px 0 8px;
     }
-    .md-text h1 { font-size: 17px; }
-    .md-text h2 { font-size: 15.5px; }
-    .md-text h3 { font-size: 14.5px; }
-    .md-text p { margin: 6px 0; }
-    .md-text ul, .md-text ol { margin: 6px 0; padding-left: 20px; }
-    .md-text li { margin: 3px 0; }
+    .md-text h1 { font-size: 19px; }
+    .md-text h2 { font-size: 17px; }
+    .md-text h3 { font-size: 15.5px; }
+    .md-text h4 { font-size: 14.5px; }
+    .md-text p { margin: 8px 0; line-height: 1.65; white-space: pre-wrap; }
+    .md-text strong { font-weight: 700; color: var(--gray-900); }
+    .md-text em { font-style: italic; }
+    .md-text ul, .md-text ol { margin: 8px 0; padding-left: 20px; }
+    .md-text li { margin: 4px 0; }
+    .md-text li > p { margin: 0; }
+    .md-text a { color: var(--blue-500); text-decoration: underline; font-weight: 600; }
+    .md-text a:hover { color: var(--blue-600); }
+    .md-text blockquote {
+      border-left: 3px solid var(--blue-400);
+      background: var(--blue-50);
+      padding: 8px 14px;
+      margin: 10px 0;
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      font-style: italic;
+      color: var(--gray-700);
+    }
+    .md-text hr { border: none; border-top: 1px solid var(--gray-200); margin: 16px 0; }
     .md-text code {
       font-family: 'SF Mono', 'Fira Code', monospace;
       font-size: 12px;
       background: var(--gray-100);
-      padding: 2px 5px;
-      border-radius: 4px;
       color: var(--blue-700);
+      padding: 2px 6px;
+      border-radius: 4px;
+      overflow-wrap: anywhere;
     }
-    .md-text blockquote {
-      border-left: 3px solid var(--blue-400);
-      background: var(--blue-50);
-      padding: 6px 12px;
-      margin: 8px 0;
-      border-radius: 0 8px 8px 0;
-      font-style: italic;
-      color: var(--gray-700);
+    .md-text pre {
+      margin: 10px 0;
+      padding: 12px;
+      max-width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      box-sizing: border-box;
+      background: #0f172a;
+      border-radius: var(--radius-md);
+    }
+    .md-text pre code {
+      display: block;
+      width: max-content;
+      min-width: 100%;
+      box-sizing: border-box;
+      background: none;
+      color: #f8fafc;
+      padding: 0;
+      border-radius: 0;
+      overflow-wrap: normal;
+      white-space: pre;
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+    .md-text table {
+      border-collapse: collapse;
+      margin: 12px 0;
+      font-size: 13px;
+      width: 100%;
+      background: var(--white);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      border: 1px solid var(--gray-200);
+    }
+    .md-text th, .md-text td { border: 1px solid var(--gray-200); padding: 8px 12px; text-align: left; }
+    .md-text th { background: var(--gray-100); font-weight: 700; color: var(--gray-800); }
+
+    @media (max-width: 640px) {
+      .msg-body-assistant { font-size: 13px; line-height: 1.55; }
+      .md-text { font-size: 13px; }
+      .md-text h1 { font-size: 17px; }
+      .md-text h2 { font-size: 15px; }
+      .md-text h3 { font-size: 14px; }
+      .md-text h4 { font-size: 13px; }
+      .md-text p { margin: 4px 0; }
+      .msg-bubble-user { font-size: 13px; }
     }
 
     /* Code Block Cards */
@@ -1384,7 +1442,14 @@
             <div class="code-card-header">
               <span>${esc(filename)}</span>
               <div class="code-card-actions">
-                <button class="code-card-btn" onclick="copyCode(this, \`${escCode(code)}\`)">Copy</button>
+                <button class="code-card-btn" onclick="copyCode(this, \`${escCode(code)}\`)">
+                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                  Copy
+                </button>
+                <button class="code-card-btn" onclick="downloadSnippet(\`${escCode(filename)}\`, \`${escCode(code)}\`)">
+                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                  Download
+                </button>
               </div>
             </div>
             <pre><code>${esc(code)}</code></pre>
@@ -1881,6 +1946,15 @@
       navigator.clipboard.writeText(code);
       btn.textContent = 'Copied ✓';
       setTimeout(() => btn.textContent = 'Copy', 1800);
+    }
+    function downloadSnippet(filename, code) {
+      const blob = new Blob([code], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename || 'snippet.txt';
+      a.click();
+      URL.revokeObjectURL(url);
     }
     function esc(s) {
       if (!s) return '';
