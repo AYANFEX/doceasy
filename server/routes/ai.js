@@ -1,5 +1,8 @@
 const express = require('express');
+const multer = require('multer');
 const { v4: uuidv4 } = require('uuid');
+const path = require('path');
+const fs = require('fs');
 const { queryAll, queryOne, run } = require('../services/d1');
 const { processAiChat } = require('../services/ai');
 const auth = require('../middleware/auth');
@@ -7,7 +10,20 @@ const auth = require('../middleware/auth');
 const router = express.Router();
 router.use(auth);
 
-// GET /api/ai/conversations — list user's conversations
+const uploadDir = path.join(__dirname, '../uploads');
+if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+
+const uploadStorage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, uploadDir),
+  filename: (req, file, cb) => cb(null, `${uuidv4()}-${file.originalname}`),
+});
+
+const upload = multer({
+  storage: uploadStorage,
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
+});
+
+// GET /api/ai/conversations
 router.get('/conversations', async (req, res) => {
   try {
     const conversations = await queryAll(
@@ -21,7 +37,7 @@ router.get('/conversations', async (req, res) => {
   }
 });
 
-// POST /api/ai/conversations — create new conversation
+// POST /api/ai/conversations
 router.post('/conversations', async (req, res) => {
   try {
     const { title } = req.body;
@@ -41,7 +57,7 @@ router.post('/conversations', async (req, res) => {
   }
 });
 
-// GET /api/ai/conversations/:id — get conversation and messages
+// GET /api/ai/conversations/:id
 router.get('/conversations/:id', async (req, res) => {
   try {
     const conversation = await queryOne(
@@ -68,11 +84,16 @@ router.get('/conversations/:id', async (req, res) => {
   }
 });
 
-// POST /api/ai/conversations/:id/messages — send prompt
-router.post('/conversations/:id/messages', async (req, res) => {
+// POST /api/ai/conversations/:id/messages — send prompt with optional media files
+router.post('/conversations/:id/messages', upload.any(), async (req, res) => {
+  const tmpFiles = (req.files || []).map(f => f.path);
   try {
     const { prompt } = req.body;
-    if (!prompt) return res.status(400).json({ error: 'Prompt is required' });
+    const files = req.files || [];
+
+    if (!prompt && !files.length) {
+      return res.status(400).json({ error: 'Prompt or file required' });
+    }
 
     const conversation = await queryOne(
       'SELECT * FROM ai_conversations WHERE id = ? AND user_id = ?',
@@ -80,16 +101,24 @@ router.post('/conversations/:id/messages', async (req, res) => {
     );
     if (!conversation) return res.status(404).json({ error: 'Conversation not found' });
 
-    if (conversation.title === 'New Conversation' && prompt.trim()) {
+    if (conversation.title === 'New Conversation' && prompt && prompt.trim()) {
       const newTitle = prompt.trim().split(' ').slice(0, 5).join(' ');
       await run('UPDATE ai_conversations SET title = ? WHERE id = ?', [newTitle, req.params.id]);
     }
 
-    const aiResponse = await processAiChat(req.params.id, prompt, req.user.id);
+    const uploadedFilesData = files.map(f => ({
+      buffer: fs.readFileSync(f.path),
+      mimetype: f.mimetype,
+      originalname: f.originalname
+    }));
+
+    const aiResponse = await processAiChat(req.params.id, prompt || '', req.user.id, uploadedFilesData);
     res.json(aiResponse);
   } catch (err) {
     console.error('AI chat error:', err);
     res.status(500).json({ error: err.message || 'AI processing failed' });
+  } finally {
+    tmpFiles.forEach(f => { try { fs.unlinkSync(f); } catch {} });
   }
 });
 
