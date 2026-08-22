@@ -5,8 +5,8 @@ const { nextDocNumber } = require('./docNumber');
 const { log, Actions } = require('./activity');
 const { v4: uuidv4 } = require('uuid');
 
-const PRIMARY_MODEL = process.env.GEMINI_PRIMARY_MODEL || 'gemini-2.5-flash';
-const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || 'gemini-1.5-flash';
+const PRIMARY_MODEL = process.env.GEMINI_PRIMARY_MODEL || 'gemini-3.5-flash-lite';
+const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.1-flash-lite';
 const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 
 const MAX_TOOL_ROUNDS = 25;
@@ -27,8 +27,7 @@ async function callGeminiRaw(contents, tools = null, model = PRIMARY_MODEL, apiK
   const body = {
     contents,
     generationConfig: {
-      temperature: 0.7,
-      maxOutputTokens: 8192
+      thinkingConfig: { includeThoughts: true, thinkingLevel: 'high' }
     }
   };
   if (tools && tools.length > 0) {
