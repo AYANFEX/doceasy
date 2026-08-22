@@ -1420,6 +1420,7 @@
     }
 
     function renderAssistantText(content) {
+      if (!content) return;
       const container = document.getElementById('messages-inner');
       const row = document.createElement('div');
       row.className = 'msg-row-assistant';
@@ -1427,7 +1428,7 @@
       const body = document.createElement('div');
       body.className = 'msg-body-assistant';
 
-      // Parse markdown with code block cards
+      // Split by code blocks: ```filename(optional)\ncontent```
       const parts = content.split(/(```[^\n]*\n[\s\S]*?```)/g);
       parts.forEach(part => {
         if (part.startsWith('```')) {
@@ -1459,9 +1460,15 @@
           const md = document.createElement('div');
           md.className = 'md-text';
           try {
-            md.innerHTML = DOMPurify.sanitize(marked.parse(part, { breaks: true }));
-          } catch {
-            md.textContent = part;
+            if (typeof marked !== 'undefined') {
+              const rawHtml = marked.parse(part, { breaks: true });
+              md.innerHTML = typeof DOMPurify !== 'undefined' ? DOMPurify.sanitize(rawHtml) : rawHtml;
+            } else {
+              md.innerHTML = renderSimpleMarkdown(part);
+            }
+          } catch (err) {
+            console.error('Markdown parse error:', err);
+            md.innerHTML = renderSimpleMarkdown(part);
           }
           body.appendChild(md);
         }
@@ -1481,6 +1488,22 @@
       row.appendChild(toolbar);
 
       container.appendChild(row);
+    }
+
+    function renderSimpleMarkdown(text) {
+      if (!text) return '';
+      let html = esc(text);
+      html = html.replace(/^### (.*$)/gim, '<h3>$1</h3>');
+      html = html.replace(/^## (.*$)/gim, '<h2>$1</h2>');
+      html = html.replace(/^# (.*$)/gim, '<h1>$1</h1>');
+      html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+      html = html.replace(/\*(.*?)\*/g, '<em>$1</em>');
+      html = html.replace(/_([^_]+)_/g, '<em>$1</em>');
+      html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+      html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+      html = html.replace(/^\> (.*$)/gim, '<blockquote>$1</blockquote>');
+      html = html.replace(/\n/g, '<br>');
+      return html;
     }
 
     function renderDocDeliverableCard(doc) {
