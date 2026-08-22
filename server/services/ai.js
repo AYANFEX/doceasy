@@ -65,6 +65,12 @@ async function callGemini(contents, tools = null, model = PRIMARY_MODEL) {
   }
 }
 
+function isBase64Token(str) {
+  if (!str || typeof str !== 'string') return false;
+  const trimmed = str.trim();
+  return trimmed.length > 40 && !trimmed.includes(' ') && /^[A-Za-z0-9+/=]+$/.test(trimmed);
+}
+
 function toGeminiContents(messages) {
   const contents = [];
   for (const m of messages) {
@@ -78,7 +84,7 @@ function toGeminiContents(messages) {
         for (const tc of toolCalls) {
           if (tc && tc.name) {
             const part = { functionCall: { name: tc.name, args: tc.args || {} } };
-            const sig = tc.thoughtSignature || tc.thought_signature || m.thought_signature;
+            const sig = tc.thoughtSignature || tc.thought_signature || (isBase64Token(m.thought_signature) ? m.thought_signature : null);
             if (sig) {
               part.thoughtSignature = sig;
             }
@@ -452,7 +458,7 @@ async function processAiChatStream(conversationId, userPrompt, userId, uploadedF
       const asstMsgId = uuidv4();
       await run(
         'INSERT INTO ai_messages (id, conversation_id, role, content, tool_calls, thought_signature) VALUES (?, ?, ?, ?, ?, ?)',
-        [asstMsgId, conversationId, 'assistant', assistantText || null, JSON.stringify([tc]), thoughtSig || turnThoughts]
+        [asstMsgId, conversationId, 'assistant', assistantText || null, JSON.stringify([tc]), turnThoughts]
       );
 
       if (assistantText) {
