@@ -1,6 +1,6 @@
 const { queryAll, queryOne, run } = require('./d1');
 const { generateDocument, buildImageFields } = require('./generator');
-const { upload: r2Upload, presignedUrl } = require('./r2');
+const { upload: r2Upload, presignedUrl, imageKey, exists: r2Exists } = require('./r2');
 const { nextDocNumber } = require('./docNumber');
 const { log, Actions } = require('./activity');
 const { v4: uuidv4 } = require('uuid');
@@ -214,7 +214,7 @@ const toolDeclarations = [
   }
 ];
 
-async function executeTool(name, args, userId) {
+async function executeTool(name, args, userId, conversationId = null) {
   if (name === 'list_templates') {
     const templates = await queryAll(`
       SELECT t.id, t.name, t.description, tc.name as category_name, COUNT(f.id) as field_count
@@ -271,6 +271,125 @@ async function executeTool(name, args, userId) {
       `INSERT INTO document_data (id, document_id, data) VALUES (?, ?, ?)`,
       [uuidv4(), docId, JSON.stringify(fieldData)]
     );
+
+    // Process image fields for this template
+    const templateImageFields = await queryAll(
+      `SELECT * FROM fields WHERE template_id = ? AND field_type = 'image'`,
+      [template_id]
+    );
+
+    const insertedImageFields = new Set();
+
+    for (const imgFieldDef of templateImageFields) {
+      const fieldVal = fieldData[imgFieldDef.field_name] ||
+                       fieldData[imgFieldDef.field_name.toLowerCase()] ||
+                       fieldData[imgFieldDef.label];
+
+      if (fieldVal && typeof fieldVal === 'string') {
+        const trimmedVal = fieldVal.trim();
+
+        // 1. Base64 data URI
+        if (trimmedVal.startsWith('data:image/')) {
+          try {
+            const mimeMatch = trimmedVal.match(/^data:(image\/\w+);base64,/);
+            const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+            const ext = mime.includes('png') ? 'png' : 'jpg';
+            const base64Data = trimmedVal.replace(/^data:image\/\w+;base64,/, '');
+            const buffer = Buffer.from(base64Data, 'base64');
+            const key = imageKey(docId, imgFieldDef.field_name, ext);
+            await r2Upload(key, buffer, mime);
+            await run(
+              `INSERT INTO document_images (id, document_id, field_name, r2_key) VALUES (?, ?, ?, ?)`,
+              [uuidv4(), docId, imgFieldDef.field_name, key]
+            );
+            insertedImageFields.add(imgFieldDef.field_name);
+          } catch (err) {
+            console.error(`[AI Tool] Error uploading base64 image for ${imgFieldDef.field_name}:`, err);
+          }
+        }
+        // 2. R2 URL (Cloudflare R2 private or public URL)
+        else if (trimmedVal.includes('.r2.cloudflarestorage.com') || trimmedVal.includes('.r2.dev')) {
+          try {
+            const urlObj = new URL(trimmedVal);
+            let r2Key = urlObj.pathname.replace(/^\//, '');
+            const bucketName = process.env.CF_R2_BUCKET_NAME || 'doceasy';
+            if (r2Key.startsWith(`${bucketName}/`)) {
+              r2Key = r2Key.substring(bucketName.length + 1);
+            }
+            await run(
+              `INSERT INTO document_images (id, document_id, field_name, r2_key) VALUES (?, ?, ?, ?)`,
+              [uuidv4(), docId, imgFieldDef.field_name, r2Key]
+            );
+            insertedImageFields.add(imgFieldDef.field_name);
+          } catch (err) {
+            console.error(`[AI Tool] Error parsing R2 URL for ${imgFieldDef.field_name}:`, err);
+          }
+        }
+        // 3. Raw R2 key (e.g. "uploads/...", "images/...")
+        else if (!trimmedVal.startsWith('http://') && !trimmedVal.startsWith('https://')) {
+          await run(
+            `INSERT INTO document_images (id, document_id, field_name, r2_key) VALUES (?, ?, ?, ?)`,
+            [uuidv4(), docId, imgFieldDef.field_name, trimmedVal]
+          );
+          insertedImageFields.add(imgFieldDef.field_name);
+        }
+        // 4. External HTTP/HTTPS image URL
+        else if (trimmedVal.startsWith('http://') || trimmedVal.startsWith('https://')) {
+          try {
+            const imgRes = await fetch(trimmedVal);
+            if (imgRes.ok) {
+              const ab = await imgRes.arrayBuffer();
+              const buffer = Buffer.from(ab);
+              const mime = imgRes.headers.get('content-type') || 'image/jpeg';
+              const ext = mime.includes('png') ? 'png' : 'jpg';
+              const key = imageKey(docId, imgFieldDef.field_name, ext);
+              await r2Upload(key, buffer, mime);
+              await run(
+                `INSERT INTO document_images (id, document_id, field_name, r2_key) VALUES (?, ?, ?, ?)`,
+                [uuidv4(), docId, imgFieldDef.field_name, key]
+              );
+              insertedImageFields.add(imgFieldDef.field_name);
+            }
+          } catch (err) {
+            console.error(`[AI Tool] Error fetching external image for ${imgFieldDef.field_name}:`, err);
+          }
+        }
+      }
+    }
+
+    // If any image fields are still missing, check conversation attachments
+    if (conversationId && templateImageFields.some(f => !insertedImageFields.has(f.field_name))) {
+      try {
+        const recentMsgs = await queryAll(
+          `SELECT attachments FROM ai_messages WHERE conversation_id = ? AND attachments IS NOT NULL ORDER BY created_at DESC LIMIT 5`,
+          [conversationId]
+        );
+        for (const m of recentMsgs) {
+          let atts = [];
+          try { atts = typeof m.attachments === 'string' ? JSON.parse(m.attachments) : (m.attachments || []); } catch {}
+          for (const att of atts) {
+            if (att && att.data && att.type && att.type.startsWith('image/')) {
+              for (const imgFieldDef of templateImageFields) {
+                if (!insertedImageFields.has(imgFieldDef.field_name)) {
+                  const ext = att.type.includes('png') ? 'png' : 'jpg';
+                  const buffer = Buffer.from(att.data, 'base64');
+                  const key = imageKey(docId, imgFieldDef.field_name, ext);
+                  await r2Upload(key, buffer, att.type);
+                  await run(
+                    `INSERT INTO document_images (id, document_id, field_name, r2_key) VALUES (?, ?, ?, ?)`,
+                    [uuidv4(), docId, imgFieldDef.field_name, key]
+                  );
+                  insertedImageFields.add(imgFieldDef.field_name);
+                  break;
+                }
+              }
+            }
+          }
+        }
+      } catch (err) {
+        console.error('[AI Tool] Error finding conversation attachments for images:', err);
+      }
+    }
 
     try {
       const imageFields = await buildImageFields(template_id, docId);
@@ -478,7 +597,7 @@ async function processAiChatStream(conversationId, userPrompt, userId, uploadedF
           result: { error: 'Duplicate failure threshold exceeded' }
         };
       } else {
-        outcome = await executeTool(tc.name, tc.args, userId);
+        outcome = await executeTool(tc.name, tc.args, userId, conversationId);
       }
 
       if (outcome.ok) {
