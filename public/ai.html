@@ -267,8 +267,41 @@
     .msg-user-attachments {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
+      gap: 8px;
       margin-bottom: 6px;
+    }
+    .user-att-img-card {
+      position: relative;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      border: 1.5px solid rgba(255, 255, 255, 0.4);
+      box-shadow: 0 2px 8px rgba(0,0,0,.15);
+      cursor: pointer;
+      max-width: 180px;
+    }
+    .user-att-img {
+      width: 100%;
+      max-height: 140px;
+      object-fit: cover;
+      display: block;
+      transition: transform var(--transition);
+    }
+    .user-att-img:hover {
+      transform: scale(1.03);
+    }
+    .user-att-caption {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      padding: 3px 6px;
+      background: rgba(0, 0, 0, 0.65);
+      color: white;
+      font-size: 10px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .user-att-chip {
       background: rgba(255,255,255,0.2);
@@ -280,6 +313,75 @@
       display: inline-flex;
       align-items: center;
       gap: 5px;
+    }
+
+    /* Staged Attachment Previews in Input Bar */
+    .attachment-preview-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 4px 6px;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+    .att-card {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--blue-50);
+      border: 1.5px solid var(--blue-200);
+      border-radius: var(--radius-md);
+      padding: 4px 8px 4px 4px;
+      position: relative;
+      animation: fadeIn .15s ease;
+    }
+    .att-thumb {
+      width: 36px;
+      height: 36px;
+      border-radius: 6px;
+      object-fit: cover;
+      background: var(--gray-200);
+      flex-shrink: 0;
+    }
+    .att-info {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      max-width: 140px;
+    }
+    .att-name {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--blue-900);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .att-size {
+      font-size: 10px;
+      color: var(--blue-600);
+      font-family: monospace;
+    }
+    .att-remove-btn {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: rgba(239, 68, 68, 0.15);
+      color: var(--danger);
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 700;
+      margin-left: 2px;
+      transition: all var(--transition);
+      flex-shrink: 0;
+    }
+    .att-remove-btn:hover {
+      background: var(--danger);
+      color: white;
     }
 
     .msg-row-assistant {
@@ -1406,7 +1508,18 @@
       let attsHtml = '';
       if (Array.isArray(atts) && atts.length) {
         attsHtml = `<div class="msg-user-attachments">` +
-          atts.map(a => `<span class="user-att-chip">📎 ${esc(a.name || 'file')}</span>`).join('') +
+          atts.map(a => {
+            const isImg = (a.type && a.type.startsWith('image/')) || (a.previewUrl && a.previewUrl.startsWith('data:image/')) || (a.data && (!a.type || a.type.startsWith('image/')));
+            const src = a.previewUrl || (a.data ? `data:${a.type || 'image/jpeg'};base64,${a.data}` : null);
+            if (isImg && src) {
+              return `
+                <div class="user-att-img-card" onclick="window.open('${src}', '_blank')">
+                  <img src="${src}" class="user-att-img" alt="${esc(a.name || 'Image')}">
+                  <div class="user-att-caption">📷 ${esc(a.name || 'Photo')}</div>
+                </div>`;
+            }
+            return `<span class="user-att-chip">📎 ${esc(a.name || 'file')}</span>`;
+          }).join('') +
           `</div>`;
       }
 
@@ -1665,7 +1778,9 @@
         const fd = new FormData();
         fd.append('prompt', prompt);
         fd.append('max_rounds', currentBudget);
-        filesToSend.forEach(f => fd.append('file', f));
+        filesToSend.forEach(item => {
+          if (item.file) fd.append('file', item.file);
+        });
 
         const token = window.auth.getToken();
         const response = await fetch(`${API_BASE}/ai/conversations/${currentConversationId}/messages`, {
@@ -1836,7 +1951,29 @@
     // ─── Attachments Handling ───
     function handleFileSelect(e) {
       const files = Array.from(e.target.files || []);
-      files.forEach(f => attachedFiles.push(f));
+      files.forEach(file => {
+        const attObj = {
+          file: file,
+          name: file.name,
+          type: file.type || 'application/octet-stream',
+          size: file.size,
+          previewUrl: null,
+          data: null
+        };
+        if (file.type && file.type.startsWith('image/')) {
+          const reader = new FileReader();
+          reader.onload = (event) => {
+            const dataUrl = event.target.result;
+            attObj.previewUrl = dataUrl;
+            if (dataUrl.includes(';base64,')) {
+              attObj.data = dataUrl.split(';base64,')[1];
+            }
+            renderAttachmentPreviews();
+          };
+          reader.readAsDataURL(file);
+        }
+        attachedFiles.push(attObj);
+      });
       renderAttachmentPreviews();
       e.target.value = '';
     }
@@ -1853,13 +1990,30 @@
         updateClearance();
         return;
       }
-      bar.innerHTML = attachedFiles.map((f, i) => `
-        <div class="att-chip">
-          <span>📎 ${esc(f.name)}</span>
-          <span class="att-chip-remove" onclick="removeAttachment(${i})">×</span>
-        </div>
-      `).join('');
+      bar.innerHTML = attachedFiles.map((att, i) => {
+        const isImg = att.type && att.type.startsWith('image/');
+        const thumb = att.previewUrl
+          ? `<img src="${att.previewUrl}" class="att-thumb" alt="">`
+          : `<div class="att-thumb" style="display:flex;align-items:center;justify-content:center;font-size:16px;">📄</div>`;
+        return `
+          <div class="att-card">
+            ${thumb}
+            <div class="att-info">
+              <span class="att-name">${esc(att.name)}</span>
+              <span class="att-size">${formatBytes(att.size)}</span>
+            </div>
+            <button class="att-remove-btn" onclick="removeAttachment(${i})" title="Cancel attachment">×</button>
+          </div>
+        `;
+      }).join('');
       updateClearance();
+    }
+
+    function formatBytes(n) {
+      if (!n || isNaN(n)) return '';
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      return `${(n / (1024 * 1024)).toFixed(1)} MB`;
     }
 
     // ─── Input Autosize & Clearance ───
