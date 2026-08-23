@@ -1067,20 +1067,13 @@
         <button class="topbar-icon-btn" id="drawer-toggle-btn" onclick="toggleDrawer()" title="Recent Chats">
           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
         </button>
-        <div class="topbar-info" onclick="renameCurrentConvo()">
-          <div class="topbar-title">
-            <span id="convo-title-display">DocEase AI</span>
-            <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
-          </div>
-          <div class="topbar-sub">
-            <span class="topbar-sub-dot"></span>
-            <span id="model-badge-text">Gemini 3.5 Flash Lite</span>
-          </div>
+        <div style="font-family:var(--font-display);font-size:16px;font-weight:800;color:var(--gray-900);letter-spacing:0.02em;">
+          DocEase AI
         </div>
       </div>
 
       <div class="topbar-right">
-        <button class="btn btn-primary btn-sm" onclick="createNewConversation()" style="padding: 6px 12px; font-size: 12px;">
+        <button class="btn btn-primary btn-sm" onclick="startNewChat()" style="padding: 6px 12px; font-size: 12px;">
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
           New Chat
         </button>
@@ -1267,7 +1260,14 @@
       const user = requireAuth();
       if (!user) return;
       setupGestures();
-      await loadConversations();
+
+      const urlId = new URLSearchParams(window.location.search).get('id');
+      if (urlId) {
+        await selectConversation(urlId);
+      } else {
+        startNewChat();
+      }
+      loadConversations();
     }
 
     async function loadConversations() {
@@ -1275,11 +1275,6 @@
         const res = await request('GET', '/ai/conversations');
         conversations = res.conversations || [];
         renderDrawerList();
-        if (conversations.length > 0 && !currentConversationId) {
-          await selectConversation(conversations[0].id);
-        } else if (conversations.length === 0) {
-          await createNewConversation();
-        }
       } catch (err) {
         toast('Failed to load conversations', 'error');
       }
@@ -1304,30 +1299,85 @@
       `).join('');
     }
 
+    function startNewChat() {
+      currentConversationId = null;
+      window.history.replaceState({}, document.title, '/ai.html');
+      renderDrawerList();
+      renderWelcomeState();
+      closeDrawer();
+    }
+
+    function renderWelcomeState() {
+      const container = document.getElementById('messages-inner');
+      container.innerHTML = `
+        <div class="ai-welcome-box">
+          <div class="ai-welcome-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+          </div>
+          <div class="ai-welcome-title">Welcome to DocEase AI</div>
+          <div class="ai-welcome-desc">
+            Your intelligent document automation partner. Create documents, fill field values, inspect template definitions, or attach reference photos to start!
+          </div>
+          <div class="ai-chips-grid">
+            <div class="ai-chip-card" onclick="sendSuggestion('List all available document templates in the system')">
+              <span>📋</span> List available templates
+            </div>
+            <div class="ai-chip-card" onclick="sendSuggestion('What fields and attributes are required for creating an Invoice?')">
+              <span>🔍</span> Check Invoice field attributes
+            </div>
+            <div class="ai-chip-card" onclick="sendSuggestion('Generate a new document from the first active template with sample data')">
+              <span>⚡</span> Auto-generate document
+            </div>
+            <div class="ai-chip-card" onclick="sendSuggestion('Show me my recent documents and status')">
+              <span>📁</span> View recent documents
+            </div>
+          </div>
+        </div>
+      `;
+      scrollMessagesBottom();
+    }
+
+    function renderMessageSkeletons() {
+      const container = document.getElementById('messages-inner');
+      container.innerHTML = `
+        <div class="msg-row-user" style="opacity:0.75;margin-bottom:12px;">
+          <div class="skeleton" style="height:36px;width:180px;border-radius:18px 18px 4px 18px;"></div>
+        </div>
+        <div class="msg-row-assistant" style="gap:10px;opacity:0.75;margin-bottom:18px;">
+          <div class="skeleton" style="height:16px;width:75%;border-radius:6px;"></div>
+          <div class="skeleton" style="height:16px;width:95%;border-radius:6px;"></div>
+          <div class="skeleton" style="height:16px;width:60%;border-radius:6px;"></div>
+        </div>
+        <div class="msg-row-user" style="opacity:0.75;margin-bottom:12px;">
+          <div class="skeleton" style="height:44px;width:240px;border-radius:18px 18px 4px 18px;"></div>
+        </div>
+        <div class="msg-row-assistant" style="gap:10px;opacity:0.75;">
+          <div class="skeleton" style="height:46px;width:100%;border-radius:12px;"></div>
+          <div class="skeleton" style="height:16px;width:90%;border-radius:6px;"></div>
+          <div class="skeleton" style="height:16px;width:70%;border-radius:6px;"></div>
+        </div>
+      `;
+      scrollMessagesBottom();
+    }
+
     async function createNewConversation() {
-      try {
-        const res = await request('POST', '/ai/conversations', { title: 'New Conversation' });
-        conversations.unshift(res.conversation);
-        renderDrawerList();
-        await selectConversation(res.conversation.id);
-        closeDrawer();
-      } catch (err) {
-        toast('Failed to create new chat', 'error');
-      }
+      startNewChat();
     }
 
     async function selectConversation(id) {
-      currentConversationId = id;
-      renderDrawerList();
-      const current = conversations.find(c => c.id === id);
-      if (current) {
-        document.getElementById('convo-title-display').textContent = current.title || 'DocEase AI';
+      if (currentConversationId === id) {
+        closeDrawer();
+        return;
       }
+      currentConversationId = id;
+      window.history.replaceState({}, document.title, `/ai.html?id=${id}`);
+      renderDrawerList();
+      renderMessageSkeletons();
+      closeDrawer();
 
       try {
         const res = await request('GET', `/ai/conversations/${id}`);
         renderMessages(res.messages || []);
-        closeDrawer();
       } catch (err) {
         toast('Failed to load chat history', 'error');
       }
@@ -1758,7 +1808,7 @@
     async function sendMessage() {
       const textarea = document.getElementById('chat-textarea');
       const prompt = textarea.value.trim();
-      if ((!prompt && !attachedFiles.length) || !currentConversationId) return;
+      if (!prompt && !attachedFiles.length) return;
 
       const filesToSend = [...attachedFiles];
       attachedFiles = [];
@@ -1766,6 +1816,21 @@
 
       textarea.value = '';
       autosizeTextarea();
+
+      // If fresh new chat without conversation ID, create conversation on first message
+      if (!currentConversationId) {
+        try {
+          const autoTitle = prompt ? prompt.split(' ').slice(0, 5).join(' ') : 'New Conversation';
+          const newConvoRes = await request('POST', '/ai/conversations', { title: autoTitle });
+          currentConversationId = newConvoRes.conversation.id;
+          conversations.unshift(newConvoRes.conversation);
+          renderDrawerList();
+          window.history.replaceState({}, document.title, `/ai.html?id=${currentConversationId}`);
+        } catch (err) {
+          toast('Failed to initialize conversation', 'error');
+          return;
+        }
+      }
 
       // Render user bubble immediately
       renderUserBubble({ content: prompt, attachments: filesToSend });
