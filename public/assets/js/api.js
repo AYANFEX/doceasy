@@ -71,6 +71,18 @@ const api = {
     saveCoords:  (id, data)     => request('POST',   `/templates/${id}/image-coords`, data),
     previewUrl:  (id) => `${API_BASE}/templates/${id}/preview`,
     uploadScreenshot: (id, fd) => request('POST', `/templates/${id}/screenshot`, fd, true),
+    download:    async (id) => {
+      const res = await request('GET', `/templates/${id}/download`);
+      const blob = await res.blob();
+      const cd = res.headers.get('content-disposition') || '';
+      const match = cd.match(/filename="(.+)"/);
+      const filename = match ? match[1] : `template-${id}.docx`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename; a.click();
+      URL.revokeObjectURL(url);
+    },
+    replaceFile: (id, formData) => request('POST', `/templates/${id}/replace-file`, formData, true),
   },
 
   // Documents
