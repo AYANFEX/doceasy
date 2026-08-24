@@ -360,4 +360,97 @@ router.get('/:id/preview', auth, adminOnly, async (req, res) => {
   }
 });
 
+// GET /api/templates/:id/download — download template .docx
+router.get('/:id/download', auth, adminOnly, async (req, res) => {
+  try {
+    const template = await queryOne('SELECT * FROM templates WHERE id = ? AND is_active = 1', [req.params.id]);
+    if (!template) return res.status(404).json({ error: 'Template not found' });
+
+    const buffer = await r2Download(template.r2_key);
+    const filename = `${template.name.replace(/[^a-z0-9]/gi, '_')}.docx`;
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
+
+    await log(req.user.id, Actions.TEMPLATE_DOWNLOADED, 'template', template.id, { filename });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to download template' });
+  }
+});
+
+// POST /api/templates/:id/replace-file — replace template .docx file and update fields
+router.post('/:id/replace-file', auth, adminOnly, upload.single('file'), async (req, res) => {
+  const tmpFile = req.file?.path;
+  try {
+    if (!req.file) return res.status(400).json({ error: 'No .docx file uploaded' });
+
+    const template = await queryOne('SELECT * FROM templates WHERE id = ? AND is_active = 1', [req.params.id]);
+    if (!template) return res.status(404).json({ error: 'Template not found' });
+
+    const docxFile = req.file;
+    const r2Key = templateKey(template.id, docxFile.originalname);
+
+    // Upload new docx to R2
+    const fileBuffer = fs.readFileSync(tmpFile);
+    await r2Upload(r2Key, fileBuffer, docxFile.mimetype);
+
+    // Remove old R2 object if different
+    if (template.r2_key && template.r2_key !== r2Key) {
+      try { await r2Remove(template.r2_key); } catch {}
+    }
+
+    // Parse new tags
+    const parsedFields = parseTemplate(fileBuffer);
+
+    // Get existing fields
+    const existingFields = await queryAll('SELECT * FROM fields WHERE template_id = ?', [template.id]);
+    const existingMap = new Map(existingFields.map(f => [f.field_name, f]));
+
+    // Update template (increment version)
+    await run(
+      `UPDATE templates SET r2_key = ?, version = version + 1, updated_at = datetime('now') WHERE id = ?`,
+      [r2Key, template.id]
+    );
+
+    // Reconcile fields
+    const newFieldNames = new Set(parsedFields.map(f => f.field_name));
+
+    for (const ef of existingFields) {
+      if (!newFieldNames.has(ef.field_name)) {
+        await run('DELETE FROM fields WHERE id = ?', [ef.id]);
+      }
+    }
+
+    for (let i = 0; i < parsedFields.length; i++) {
+      const f = parsedFields[i];
+      if (existingMap.has(f.field_name)) {
+        await run('UPDATE fields SET order_index = ? WHERE id = ?', [i, existingMap.get(f.field_name).id]);
+      } else {
+        const fieldId = uuidv4();
+        await run(
+          `INSERT INTO fields (id, template_id, field_name, field_type, label, required, order_index)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [fieldId, template.id, f.field_name, f.field_type, f.label, 1, i]
+        );
+      }
+    }
+
+    const updatedFields = await queryAll('SELECT * FROM fields WHERE template_id = ? ORDER BY order_index', [template.id]);
+
+    await log(req.user.id, Actions.TEMPLATE_UPDATED, 'template', template.id, { action: 'replace_file', fields: updatedFields.length });
+
+    res.json({
+      message: 'Template file replaced successfully',
+      fields: updatedFields,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: err.message || 'Failed to replace template file' });
+  } finally {
+    if (tmpFile && fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+  }
+});
+
 module.exports = router;
