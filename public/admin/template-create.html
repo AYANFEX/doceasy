@@ -160,6 +160,27 @@
             </div>
           </div>
 
+          <!-- File replacement (edit mode only) -->
+          <div class="editor-card" id="replace-file-card" style="display:none">
+            <div class="editor-card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+              Template Document (.docx)
+            </div>
+            <p style="font-size:13px;color:var(--gray-400);margin-bottom:14px">Upload a new .docx file to replace the current template file. Existing fields will be updated, dropped fields removed, and new fields appended.</p>
+            <div style="display:flex;gap:12px;align-items:center">
+              <div class="drop-zone" id="drop-zone-replace" style="flex:1;padding:20px 16px">
+                <input type="file" accept=".docx" id="replace-file-input" onchange="onReplaceFileSelect(event)">
+                <div id="drop-content-replace">
+                  <div class="drop-title" id="replace-file-label">Drop new .docx here or browse</div>
+                  <div class="drop-sub">Replaces template file & re-parses fields</div>
+                </div>
+              </div>
+              <button class="btn btn-secondary" id="replace-file-btn" onclick="replaceTemplateFile()" style="display:none;height:fit-content">
+                Replace File
+              </button>
+            </div>
+          </div>
+
           <!-- Fields editor -->
           <div class="editor-card" id="fields-card" style="display:none">
             <div class="editor-card-title">
@@ -321,6 +342,7 @@
         document.getElementById('t-desc').value = template.description || '';
         document.getElementById('t-category').value = template.category_id || '';
         document.getElementById('upload-card').style.display = 'none';
+        document.getElementById('replace-file-card').style.display = 'block';
 
         parsedFields = fields.map(f => ({ ...f }));
         fields.forEach(f => {
@@ -337,6 +359,38 @@
           document.getElementById('ss-upload-strip').classList.add('has-file');
         }
       } catch { toast('Failed to load template', 'error'); }
+    }
+
+    let selectedReplaceFile = null;
+    function onReplaceFileSelect(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      selectedReplaceFile = file;
+      document.getElementById('drop-zone-replace').classList.add('has-file');
+      document.getElementById('replace-file-label').textContent = file.name;
+      document.getElementById('replace-file-btn').style.display = 'inline-flex';
+    }
+
+    async function replaceTemplateFile() {
+      if (!selectedReplaceFile || !editId) return;
+      confirmDialog('Replace template .docx file? Old fields will update, dropped fields will be removed, and new fields appended.', async () => {
+        setBtnLoading('replace-file-btn', true, 'Replacing…');
+        try {
+          const fd = new FormData();
+          fd.append('file', selectedReplaceFile);
+          const res = await api.templates.replaceFile(editId, fd);
+          toast('Template file replaced successfully', 'success');
+          await loadTemplate(editId);
+          selectedReplaceFile = null;
+          document.getElementById('replace-file-btn').style.display = 'none';
+          document.getElementById('drop-zone-replace').classList.remove('has-file');
+          document.getElementById('replace-file-label').textContent = 'Drop new .docx here or browse';
+        } catch (err) {
+          toast(err.message || 'Failed to replace file', 'error');
+        } finally {
+          setBtnLoading('replace-file-btn', false, 'Replace File');
+        }
+      });
     }
 
     // ─── File selection display ───────────────────────────────
