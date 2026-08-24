@@ -27,6 +27,7 @@ const Actions = {
   TEMPLATE_CREATED: 'template_created',
   TEMPLATE_UPDATED: 'template_updated',
   TEMPLATE_DELETED: 'template_deleted',
+  TEMPLATE_DOWNLOADED: 'template_downloaded',
 
   // Documents
   DOCUMENT_CREATED: 'document_created',
